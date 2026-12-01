@@ -1,0 +1,119 @@
+% Figure: the varietas pipeline, from a robot description to the three
+% constructions the ideal supports.
+%
+% Same idiom as kinematics.tex: standalone, Computer Modern, the same palette,
+% panels in panelgray with a rulegray rule. Deliberately without accent
+% colour: the three constructions are distinguished by the heavier rule around
+% them, which is enough, and a diagram of a pipeline is not a legend.
+\documentclass[border=8pt]{standalone}
+\usepackage{amsmath,amssymb,mathtools,bm}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,calc,positioning,backgrounds,fit}
+
+% The standalone background rectangle occupies the background layer, so the
+% field band needs a layer of its own between it and the diagram.
+\pgfdeclarelayer{mid}
+\pgfsetlayers{background,mid,main}
+
+\definecolor{panelgray}{RGB}{247,247,249}
+\definecolor{rulegray}{RGB}{190,190,196}
+\definecolor{ink}{RGB}{26,26,26}
+
+\begin{document}
+\begin{tikzpicture}[
+  show background rectangle,
+  background rectangle/.style={fill=white},
+  inner frame sep=4mm,
+  >={Stealth[length=2.6mm,width=1.9mm]},
+  stage/.style={
+    draw=rulegray, fill=panelgray, rounded corners=1.2mm, line width=0.3mm,
+    inner sep=2.4mm, align=center, font=\normalsize,
+    text width=34mm, minimum height=14mm},
+  result/.style={stage, draw=ink, line width=0.45mm, text width=40mm},
+  flow/.style={->, line width=0.5mm, rulegray!55!black},
+  oplab/.style={font=\footnotesize, align=center, inner sep=1.2pt,
+                fill=white, text=black},
+]
+
+%% ------------------------------------------------------- the spine, on top
+\def\cx{64}   % column pitch, mm
+
+\node[stage] (urdf) at (0,0)
+  {Robot description\\[0.4mm] \footnotesize URDF, DH table,\\ \footnotesize or hand-written};
+\node[stage] (chain) at (\cx mm,0)
+  {\textbf{chain}$\langle\mathbb{Q}\rangle$\\[0.4mm] \footnotesize exact SE(3) placements};
+\node[stage] (ideal) at (2*\cx mm,0)
+  {Ideal $I\subseteq k[\bm t]$\\[0.4mm] \footnotesize pose residuals};
+\node[stage] (gb) at (3*\cx mm,0)
+  {Gröbner basis\\[0.4mm] $G=\operatorname{GB}_{\prec}(I)$};
+
+\draw[flow] (urdf) -- node[oplab, above=0.2mm] {continued\\ fractions} (chain);
+\draw[flow] (chain) -- node[oplab, above=0.2mm] {rationalisation,\\ saturation} (ideal);
+\draw[flow] (ideal) -- node[oplab, above=0.2mm] {Buchberger} (gb);
+
+%% ------------------------------------------------- the bus, and three columns
+\coordinate (bus) at (3*\cx mm,-17mm);
+\draw[line width=0.5mm, rulegray!55!black] (gb.south) -- (bus);
+
+\def\ax{30}    % left column
+\def\bx{122}  % middle column
+\def\ccx{214} % right column
+
+\coordinate (aTop) at (\ax mm,-17mm);
+\coordinate (bTop) at (\bx mm,-17mm);
+\coordinate (cTop) at (\ccx mm,-17mm);
+\draw[line width=0.5mm, rulegray!55!black] (aTop) -- (cTop);
+
+\node[stage] (quot) at (\ax mm,-38mm)
+  {Quotient algebra\\[0.4mm] $A=k[\bm t]/I$};
+\node[result] (ik) at (\ax mm,-64mm)
+  {\textbf{Inverse kinematics}\\[0.6mm]
+   \footnotesize the points of $\mathbf{V}(I)$,\\[0.2mm]
+   \footnotesize from the spectrum of $M_\ell$};
+
+\node[result] (ws) at (\bx mm,-38mm)
+  {\textbf{Workspace closure}\\[0.6mm]
+   \footnotesize $I\cap k[x,y,z]$,\\[0.2mm]
+   \footnotesize the implicit equations};
+
+\node[result] (sing) at (\ccx mm,-38mm)
+  {\textbf{Singular locus}\\[0.6mm]
+   \footnotesize $I+\langle\text{maximal minors of }J\rangle$,\\[0.2mm]
+   \footnotesize its dimension and its image};
+
+\draw[flow] (aTop) -- node[oplab, pos=0.55, right=0.6mm] {Macaulay} (quot.north);
+\draw[flow] (quot.south) -- node[oplab, pos=0.5, right=0.6mm] {Stetter--Möller} (ik.north);
+\draw[flow] (bTop) -- node[oplab, pos=0.55, right=0.6mm] {elimination} (ws.north);
+\draw[flow] (cTop) -- node[oplab, pos=0.55, right=0.6mm] {minors, elimination} (sing.north);
+
+%% ------------------------------------------------------------ the field band
+\begin{pgfonlayer}{mid}
+  \node[rounded corners=2mm, draw=rulegray, fill=white,
+        line width=0.3mm, dash pattern=on 2.6pt off 2.2pt,
+        fit=(urdf) (gb) (quot) (ws) (sing), inner sep=7mm] (exact) {};
+\end{pgfonlayer}
+\node[anchor=west, font=\footnotesize\itshape, text=ink!70,
+      fill=white, inner xsep=2mm, inner ysep=0.6mm]
+  at ($(exact.north west)+(4mm,0)$)
+  {Exact throughout: every coefficient a rational, every verdict structural};
+
+\node[anchor=north, font=\footnotesize\itshape, text=ink!70, align=center,
+      text width=64mm, execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000}]
+  at ($(ik.south)+(0,-2.5mm)$)
+  {the one numerical step: an eigendecomposition, at the very end};
+
+%% ------------------------------------------------------------ the certificate
+\node[anchor=north west, inner sep=3.2mm, align=left, font=\footnotesize,
+      draw=rulegray, rounded corners=1.2mm, line width=0.3mm,
+      text width=118mm]
+      at ($(ws.south west)+(0,-14mm)$)
+{%
+$\dim_k A<\infty \iff \mathbf{V}(I)$ is finite, decided from the leading terms of
+$G$ alone; and then $\dim_k A$ bounds the number of configurations, counted with
+multiplicity.\\[1.2mm]
+\emph{The basis is the certificate that no branch of the inverse kinematics was
+missed --- not the count of what happened to be found.}%
+};
+
+\end{tikzpicture}
+\end{document}

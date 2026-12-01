@@ -1,0 +1,129 @@
+% Figure: algebraic formulation of the kinematics of a planar serial chain.
+\documentclass[border=8pt]{standalone}
+\usepackage{amsmath,amssymb,mathtools,bm}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,calc,positioning,backgrounds,fit,decorations.pathmorphing}
+
+\definecolor{jointred}{RGB}{192,32,38}
+\definecolor{poseblue}{RGB}{31,86,158}
+\definecolor{algpurple}{RGB}{92,52,138}
+\definecolor{panelgray}{RGB}{247,247,249}
+\definecolor{rulegray}{RGB}{190,190,196}
+
+\begin{document}
+\begin{tikzpicture}[
+  show background rectangle,
+  background rectangle/.style={fill=white},
+  inner frame sep=4mm,
+  >={Stealth[length=3mm,width=2mm]},
+  link/.style={line width=2.6mm, line cap=round, black},
+  axisline/.style={line width=0.5mm, black, ->},
+  joint/.style={circle, draw=black, fill=white, line width=0.55mm, inner sep=0pt, minimum size=4.2mm},
+  guide/.style={jointred, dashed, dash pattern=on 2.4pt off 2pt, line width=0.35mm},
+  guideb/.style={poseblue, dashed, dash pattern=on 2.4pt off 2pt, line width=0.35mm},
+  qarc/.style={jointred, line width=0.4mm, ->},
+  parc/.style={poseblue, line width=0.4mm, ->},
+  qlab/.style={jointred},
+  plab/.style={poseblue},
+]
+
+%% ------------------------------------------------------------------ chain
+\coordinate (O)  at (0,0);
+\coordinate (J1) at (0,2.05);
+\coordinate (J2) at ($(J1)+(56:2.55)$);
+\coordinate (J3) at ($(J2)+(28:2.75)$);
+\coordinate (E)  at ($(J3)+(-19:2.55)$);
+
+% world frame
+\draw[axisline] (-1.15,0) -- (2.05,0) node[right, font=\large] {$X$};
+\draw[axisline] (0,-0.55) -- (0,3.05);
+\node[font=\large] at (-0.36,2.88) {$Y$};
+\fill[black] (-0.72,-0.34) rectangle (0.72,-0.06);
+
+% wrist and gripper anchors
+\coordinate (W) at ($(E)+(161:0.50)$);
+
+% links
+\draw[link] (O) -- (J1);
+\draw[link] (J1) -- (J2);
+\draw[link] (J2) -- (J3);
+\draw[link] (J3) -- (W);
+
+% end effector (two-finger gripper)
+\draw[line width=1.4mm, line cap=round] ($(W)+(71:0.34)$) -- ($(W)-(71:0.34)$);
+\draw[line width=0.9mm, line cap=round, line join=round]
+  ($(W)+(71:0.34)$) -- ($(W)+(71:0.34)+(-19:0.82)$)
+  ($(W)-(71:0.34)$) -- ($(W)-(71:0.34)+(-19:0.82)$);
+\fill[black] (E) circle (1.7pt);
+
+% joint markers
+\node[joint] at (J1) {};
+\node[joint] at (J2) {};
+\node[joint] at (J3) {};
+
+% link labels
+\node[font=\large, left=2.5mm of $(O)!0.55!(J1)$] {$L_1$};
+\node[font=\large] at ($(J1)!0.5!(J2)+(0.62,-0.26)$) {$L_2$};
+\node[font=\large] at ($(J2)!0.5!(J3)+(-0.10,-0.62)$) {$L_3$};
+\node[font=\large] at ($(J3)!0.5!(E)+(0.12,0.62)$)  {$L_4$};
+
+%% ------------------------------------------------- joint angles $q_i$
+\draw[guide] (O) -- ($(O)+(90:2.75)$);
+\draw[qarc] (0.95,0) arc (0:90:0.95);
+\node[qlab, font=\large] at (0.62,0.62) {$q_1$};
+
+\draw[guide] (J1) -- ($(J1)+(90:1.55)$);
+\draw[qarc] ($(J1)+(90:0.85)$) arc (90:56:0.85);
+\node[qlab, font=\large] at ($(J1)+(70:1.55)$) {$q_2$};
+
+\draw[guide] (J2) -- ($(J2)+(56:1.30)$);
+\draw[qarc] ($(J2)+(56:0.85)$) arc (56:28:0.85);
+\node[qlab, font=\large] at ($(J2)+(72:1.15)$) {$q_3$};
+
+\draw[guide] (J3) -- ($(J3)+(28:1.30)$);
+\draw[qarc] ($(J3)+(28:0.85)$) arc (28:-19:0.85);
+\node[qlab, font=\large] at ($(J3)+(46:1.15)$) {$q_4$};
+
+%% ------------------------------------------------- end-effector pose
+\draw[guideb] (E) -- ($(E)+(0:1.55)$);
+\draw[guide]  ($(J3)!1.0!(E)$) -- ($(E)+(-19:1.15)$);
+\draw[parc] ($(E)+(0:0.95)$) arc (0:-19:0.95);
+\node[plab, font=\large] at ($(E)+(-30:1.32)$) {$\theta$};
+\node[plab, font=\large] at ($(E)+(0.95,0.62)$) {$(x,y)$};
+\node[font=\large] at ($(E)+(0.30,1.35)$) {End effector};
+
+%% ------------------------------------------------- map panel
+\coordinate (PL) at (5.05,-0.65);
+\node[anchor=north west, inner sep=0pt] (panel) at (PL) {%
+\begin{tikzpicture}[>={Stealth[length=3mm,width=2mm]}]
+  \node[jointred, font=\large, align=center] (q) at (0,0)
+    {Joint coordinates\\[1mm] $\bm{q}=(q_1,q_2,q_3,q_4)\in\mathbb{T}^{4}$};
+  \node[poseblue, font=\large, align=center] (p) at (8.6,0)
+    {End-effector pose\\[1mm] $\bm{p}=(x,y,\theta)\in SE(2)$};
+
+  \draw[->, line width=1.1mm, poseblue!75!black] ($(q.east)+(0.35,0.30)$) -- ($(p.west)-(0.35,-0.30)$)
+    node[midway, above=1mm, black, font=\large] {Forward kinematics $\mathcal{F}$};
+  \draw[<-, line width=1.1mm, poseblue!75!black] ($(q.east)+(0.35,-0.30)$) -- ($(p.west)-(0.35,0.30)$)
+    node[midway, below=1mm, black, font=\large] {Inverse kinematics $\mathcal{F}^{-1}$};
+\end{tikzpicture}};
+
+%% ------------------------------------------------- algebraic panel
+\node[anchor=north west, inner sep=3.5mm, align=left, font=\large,
+      draw=rulegray, fill=panelgray, rounded corners=1.2mm, line width=0.3mm]
+      (alg) at ($(PL)+(0.15,-2.35)$)
+{%
+$\displaystyle t_i=\tan\!\big(q_i/2\big),\qquad
+  \cos q_i=\frac{1-t_i^{2}}{1+t_i^{2}},\qquad
+  \sin q_i=\frac{2t_i}{1+t_i^{2}}$\\[2.2mm]
+$\displaystyle I_{\bm p}=\big\langle\, f_x,\;f_y,\;f_\theta \,\big\rangle
+  \;\subseteq\; k[t_1,t_2,t_3,t_4],\qquad
+  \mathcal{F}^{-1}(\bm p)\;\cong\;\mathbf{V}\!\left(I_{\bm p}\right)$\\[2.2mm]
+$\displaystyle G=\operatorname{GB}_{\prec}(I_{\bm p}),\qquad
+  A=k[\bm t]/I_{\bm p},\qquad
+  \dim_k A<\infty
+  \;\Longrightarrow\;
+  \mathbf{V}(I_{\bm p})\;\longleftrightarrow\;\sigma\big(M_{\ell}\big)$%
+};
+
+\end{tikzpicture}
+\end{document}

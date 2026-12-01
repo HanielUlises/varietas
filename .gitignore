@@ -5,8 +5,17 @@ log/
 cmake-build-*/
 compile_commands.json
 
-# Local tooling and document sources (not part of the distributed library)
-tools/
+# What the figure tools write. Their sources are kept, so the figures in docs/
+# can be made again; their outputs are regenerated, and the ones published are
+# copied into docs/figures.
+tools/figures/data/
+tools/figures/export
+tools/figures/log.txt
+tools/figures/*.pdf
+tools/figures/*.png
+tools/figures/*.svg
+
+# LaTeX intermediates
 *.aux
 *.fdb_latexmk
 *.fls
