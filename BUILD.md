@@ -1,6 +1,7 @@
 # Building
 
-ROS 2 Humble, C++17. Eigen and GMP are the only non-ROS dependencies.
+ROS 2 Humble or Jazzy, C++17. Eigen and GMP are the only non-ROS dependencies. On Jazzy, read
+`jazzy` for `humble` in the package names below.
 
 ## Dependencies
 

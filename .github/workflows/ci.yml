@@ -14,6 +14,11 @@ name: ci
 # fixed poses as part of the build. That takes most of a minute and is the
 # point: the demonstration compiles against varietas's own output, so an
 # emitter or a reconstruction that regresses fails here.
+#
+# It runs on Humble and on Jazzy. Humble is what the library was written
+# against and reaches the end of its support in May 2027; Jazzy is the release
+# that follows it, on a newer compiler, which is where a header that leaned on
+# something the older one tolerated shows first.
 
 on:
   push:
@@ -28,14 +33,19 @@ concurrency:
 
 jobs:
   build-and-test:
-    runs-on: ubuntu-22.04
-    container: ros:humble-ros-base
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [humble, jazzy]
+    name: build-and-test (${{ matrix.distro }})
+    runs-on: ubuntu-24.04
+    container: ros:${{ matrix.distro }}-ros-base
     timeout-minutes: 60
     defaults:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # rviz2 and robot_state_publisher are needed to run the demonstrations,
       # not to build them, and nothing here runs them.
@@ -48,20 +58,20 @@ jobs:
 
       - name: Build
         run: |
-          source /opt/ros/humble/setup.bash
+          source /opt/ros/${{ matrix.distro }}/setup.bash
           colcon build --event-handlers console_cohesion+ \
             --cmake-args -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CXX_FLAGS_RELEASE=-O2"
 
       - name: Test
         run: |
-          source /opt/ros/humble/setup.bash
+          source /opt/ros/${{ matrix.distro }}/setup.bash
           colcon test --return-code-on-test-failure --event-handlers console_cohesion+
           colcon test-result --verbose
 
       - name: Keep the test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: test-results
+          name: test-results-${{ matrix.distro }}
           path: build/*/test_results
           if-no-files-found: ignore

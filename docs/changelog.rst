@@ -5,6 +5,14 @@ Changelog
 Unreleased
 ==========
 
+.. rubric:: Continuous integration
+
+* Every push is built and tested on Jazzy as well as Humble, which reaches the
+  end of its support in May 2027. Jazzy builds without a warning and passes
+  every test.
+* The workflows use the actions that run on Node 24, since GitHub no longer
+  runs them on Node 20.
+
 .. rubric:: Gröbner bases
 
 * ``f4::basis``, Faugère's F4 over :math:`\F_p`: every pending pair of the

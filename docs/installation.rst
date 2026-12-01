@@ -2,9 +2,9 @@
 Installation
 ============
 
-varietas targets **ROS 2 Humble** and **C++17**. Eigen and GMP are the only
-non-ROS dependencies, and the algebraic half of the library needs no ROS at
-all.
+varietas targets **ROS 2 Humble** and **Jazzy**, and **C++17**; every push
+is built and tested on both. Eigen and GMP are the only non-ROS dependencies,
+and the algebraic half of the library needs no ROS at all.
 
 Dependencies
 ============
@@ -14,6 +14,8 @@ Dependencies
    sudo apt install libeigen3-dev libgmp-dev
    sudo apt install ros-humble-urdf ros-humble-kdl-parser \
                     ros-humble-robot-state-publisher ros-humble-rviz2
+
+On Jazzy, the same packages with ``jazzy`` in place of ``humble``.
 
 The ROS packages are required only by :doc:`guide/tools` (``varietas_urdf``),
 by the RViz demonstrations (``varietas_demo``), and by the MoveIt plugin
