@@ -240,18 +240,16 @@ class sweep_node : public rclcpp::Node {
     // than any image, is left to verify() below, which measures it and prints
     // the number.
     //
-    // Opaque enough that the marker keeps its own colour. The flange beneath it
-    // is orange, and green laid over orange at a light alpha composites to
-    // olive: at 0.45 the marker rendered (139, 166, 89), which reads as a
-    // muddy yellow rather than as the green everything else in the frame uses
-    // for the tool path. At 0.75 it is (78, 194, 127) over the flange and
-    // (67, 209, 166) over a white link, near enough the same green either way,
-    // which is what makes it legible as one thing as the arm turns under it.
+    // Opaque enough that the marker keeps its own colour over whichever link
+    // turns under it: at a light alpha it composites with the link behind and
+    // stops reading as the colour the tool path is drawn in. The blue is the
+    // first of the categorical palette plotting libraries default to, which
+    // the other recordings draw their first branch in.
     tip.scale.x = tip.scale.y = tip.scale.z = 0.180;
-    tip.color.r = 0.11f;
-    tip.color.g = 0.85f;
-    tip.color.b = 0.62f;
-    tip.color.a = 0.75f;
+    tip.color.r = 0.122f;
+    tip.color.g = 0.467f;
+    tip.color.b = 0.706f;
+    tip.color.a = 0.8f;
     array.markers.push_back(tip);
 
     array.markers.push_back(trail_marker(tip.header));
@@ -278,10 +276,10 @@ class sweep_node : public rclcpp::Node {
     trail.action = visualization_msgs::msg::Marker::ADD;
     trail.pose.orientation.w = 1.0;
     trail.scale.x = 0.012;
-    trail.color.r = 0.11f;
-    trail.color.g = 0.78f;
-    trail.color.b = 0.60f;
-    trail.color.a = 0.65f;
+    trail.color.r = 0.122f;
+    trail.color.g = 0.467f;
+    trail.color.b = 0.706f;
+    trail.color.a = 0.9f;
     trail.points = trail_;
     return trail;
   }

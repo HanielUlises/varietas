@@ -56,13 +56,22 @@ struct rgb {
 
 // One colour per branch, equally saturated on purpose: no branch is the answer
 // and the others alternatives. They are all solutions, and drawing one boldly
-// would say otherwise.
+// would say otherwise. They are the first four of the categorical palette
+// plotting libraries default to, drawn on white.
 const rgb kBranchColours[4] = {
-    {0.35, 0.70, 1.00},
-    {1.00, 0.62, 0.22},
-    {0.40, 0.90, 0.50},
-    {0.92, 0.45, 0.86},
+    {0.122, 0.467, 0.706},
+    {1.000, 0.498, 0.055},
+    {0.173, 0.627, 0.173},
+    {0.580, 0.404, 0.741},
 };
+
+// The verdicts the target and its path carry: every configuration found, some,
+// none, and declined because the pose sits on the locus the parametric basis
+// cannot describe.
+const rgb kAll{0.15, 0.15, 0.15};
+const rgb kSome{0.62, 0.62, 0.62};
+const rgb kNone{0.839, 0.153, 0.157};
+const rgb kDeclined{0.549, 0.337, 0.294};
 
 using vec3 = varietas::vector3<double>;
 
@@ -497,14 +506,14 @@ class branch_node : public rclcpp::Node {
     plinth.scale.x = plinth.scale.y = 0.40;
     plinth.scale.z = 0.10;
     plinth.pose.position.z = 0.05;
-    plinth.color.r = plinth.color.g = plinth.color.b = 0.38;
+    plinth.color.r = plinth.color.g = plinth.color.b = 0.62;
     plinth.color.a = 1.0;
     array.markers.push_back(plinth);
 
     auto axis = base_marker("base", 1, stamp);
     axis.type = visualization_msgs::msg::Marker::LINE_LIST;
     axis.scale.x = 0.006;
-    axis.color.r = axis.color.g = axis.color.b = 0.55;
+    axis.color.r = axis.color.g = axis.color.b = 0.3;
     axis.color.a = 0.5;
     geometry_msgs::msg::Point lo, hi;
     lo.x = lo.y = 0.0; lo.z = 0.0;
@@ -521,13 +530,10 @@ class branch_node : public rclcpp::Node {
     goal.pose.position.x = target[0];
     goal.pose.position.y = target[1];
     goal.pose.position.z = target[2];
-    if (found < 0) {
-      goal.color.r = 0.92; goal.color.g = 0.22; goal.color.b = 0.22;
-    } else if (found == 0) {
-      goal.color.r = 0.96; goal.color.g = 0.76; goal.color.b = 0.18;
-    } else {
-      goal.color.r = 0.97; goal.color.g = 0.97; goal.color.b = 0.97;
-    }
+    const rgb& verdict = found < 0 ? kDeclined : (found == 0 ? kNone : kAll);
+    goal.color.r = verdict.r;
+    goal.color.g = verdict.g;
+    goal.color.b = verdict.b;
     goal.color.a = 1.0;
     array.markers.push_back(goal);
 
@@ -578,22 +584,20 @@ class branch_node : public rclcpp::Node {
   }
 
   // The same three verdicts the target sphere carries, so that a reader who
-  // has learned the sphere's colours can read the curve without a key: white
-  // where every configuration was found, amber where none was, and the count
-  // between them where the target is reachable by one family of postures and
-  // not the other.
+  // has learned the sphere's colours can read the curve without a key: ink
+  // where every configuration was found, red where none was, and grey between
+  // them, where the target is reachable by one family of postures and not the
+  // other.
   static std_msgs::msg::ColorRGBA trail_colour(int found) {
     std_msgs::msg::ColorRGBA c;
-    c.a = 0.85f;
-    if (found < 0) {
-      c.r = 0.92f; c.g = 0.22f; c.b = 0.22f;
-    } else if (found == 0) {
-      c.r = 0.96f; c.g = 0.76f; c.b = 0.18f;
-    } else if (found < kMaxBranches) {
-      c.r = 0.55f; c.g = 0.80f; c.b = 0.95f;
-    } else {
-      c.r = 0.93f; c.g = 0.93f; c.b = 0.95f;
-    }
+    c.a = 0.9f;
+    const rgb& shade = found < 0 ? kDeclined
+                       : found == 0 ? kNone
+                       : found < kMaxBranches ? kSome
+                                              : kAll;
+    c.r = static_cast<float>(shade.r);
+    c.g = static_cast<float>(shade.g);
+    c.b = static_cast<float>(shade.b);
     return c;
   }
 
@@ -669,7 +673,7 @@ class branch_node : public rclcpp::Node {
     m.pose.position.y = at[1];
     m.pose.position.z = at[2];
     m.scale.z = 0.17;
-    m.color.r = m.color.g = m.color.b = 0.93;
+    m.color.r = m.color.g = m.color.b = 0.1;
     m.color.a = 0.95;
     std::string line = solved_name_ + "\n" + wrap(std::to_string(solver::num_joints) +
                                                    " joints solved exactly", 30) +
@@ -691,9 +695,9 @@ class branch_node : public rclcpp::Node {
     m.pose.position.y = at[1];
     m.pose.position.z = at[2];
     m.scale.z = 0.145;
-    m.color.r = 0.96;
-    m.color.g = 0.62;
-    m.color.b = 0.25;
+    m.color.r = kNone.r;
+    m.color.g = kNone.g;
+    m.color.b = kNone.b;
     m.color.a = 0.95;
     m.text = refused_name_ + "\n" +
              wrap(std::to_string(refused_joints_) + " joints refused:", 26) + "\n" +

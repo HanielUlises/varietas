@@ -12,8 +12,8 @@ Visualization Manager:
       Enabled: true
       Cell Size: 0.5
       Plane Cell Count: 16
-      Color: 70; 74; 86
-      Alpha: 0.22
+      Color: 200; 200; 200
+      Alpha: 0.45
       Line Style:
         Line Width: 0.03
         Value: Lines
@@ -56,7 +56,7 @@ Visualization Manager:
       Show Names: false
       Marker Scale: 0.2
   Global Options:
-    Background Color: 24; 26; 31
+    Background Color: 255; 255; 255
     Fixed Frame: base_link
     Frame Rate: 30
   Tools:

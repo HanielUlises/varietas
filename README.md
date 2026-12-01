@@ -192,7 +192,7 @@ The search is therefore projective: divide by the largest entry, then approximat
   seven links in alternating tones with a housing at every joint, and the closed loop its tool traces
   over one full period of the sweep, held whole rather than trailing behind the tool, so that the arm
   is seen moving through a fixed object: the base turns it through about sixty degrees either way
-  while the shoulder, elbow and wrist reach out and fold back. The green marker is the tool pose
+  while the shoulder, elbow and wrist reach out and fold back. The blue marker is the tool pose
   computed by varietas from the exactly recovered chain, and what the recording shows is that it stays
   on the arm the file poses and on the curve it drew, at every configuration of the sweep. How closely
   the two agree it does not show, and no image could: the figure is drawn at under three millimetres
