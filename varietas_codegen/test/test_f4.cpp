@@ -7,10 +7,15 @@
 // under grevlex, lex and the block order saturation uses, and on the
 // saturated ideal of an arm at a pose, which is what the reconstruction asks
 // for hundreds of times per prime.
+//
+// A run recorded modulo one prime and replayed modulo another has to return
+// the basis a full run returns modulo the other, whether the record fits it
+// or not, and it has to say which.
 
 #include <array>
 #include <cstdint>
 #include <random>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -169,6 +174,140 @@ TEST(F4, ReportsItsPairs) {
   EXPECT_GT(s.pairs_generated, 0u);
   EXPECT_LE(s.pairs_discarded_coprime + s.pairs_discarded_chain, s.pairs_generated);
   EXPECT_LE(s.reductions_to_zero, s.pairs_reduced);
+}
+
+// A system with small integer coefficients, as the coefficients of each term
+// and its exponents, so that it can be taken modulo any prime.
+template <std::size_t N>
+struct integer_system {
+  std::vector<std::vector<std::pair<std::array<std::uint16_t, N>, long long>>> polynomials;
+
+  template <class Order>
+  std::vector<polynomial<residue, N, Order>> modulo_current_prime() const {
+    using poly = polynomial<residue, N, Order>;
+    std::vector<poly> out;
+    for (const auto& f : polynomials) {
+      std::vector<typename poly::term> ts;
+      for (const auto& [e, c] : f) {
+        ts.push_back({monomial<N>(e), residue(c)});
+      }
+      out.emplace_back(std::move(ts));
+    }
+    return out;
+  }
+};
+
+template <std::size_t N>
+integer_system<N> random_integer_system(std::mt19937_64& rng, int count, int degree, int terms) {
+  std::uniform_int_distribution<long long> coefficient(1, 1000);
+  integer_system<N> out;
+  for (int k = 0; k < count; ++k) {
+    out.polynomials.emplace_back();
+    for (int t = 0; t < terms; ++t) {
+      std::array<std::uint16_t, N> e{};
+      int left = std::uniform_int_distribution<int>(0, degree)(rng);
+      for (std::size_t v = 0; v < N && left > 0; ++v) {
+        const int x = std::uniform_int_distribution<int>(0, left)(rng);
+        e[v] = static_cast<std::uint16_t>(x);
+        left -= x;
+      }
+      out.polynomials.back().push_back({e, coefficient(rng)});
+    }
+  }
+  return out;
+}
+
+constexpr residue::word other_primes[] = {2147483587, 2147483579, 2147483563};
+
+// The basis of `system` modulo the other primes, replayed from a run recorded
+// modulo `prime`, against a full run modulo each. Every replay fits, except
+// where the ideal is the whole ring, whose record is not kept and which a run
+// finds as soon as a constant turns up.
+template <std::size_t N, class Order>
+void replay_against_full(const integer_system<N>& system) {
+  namespace f4 = varietas::f4;
+  f4::trace trace;
+  residue::select(prime);
+  bool unit = false;
+  {
+    f4::trace_scope scope(trace, f4::tracing::record);
+    unit = varietas::is_unit_ideal(
+        varietas::groebner_basis(system.template modulo_current_prime<Order>()));
+    EXPECT_FALSE(scope.replayed());
+  }
+  for (const residue::word q : other_primes) {
+    residue::select(q);
+    const auto generators = system.template modulo_current_prime<Order>();
+    std::vector<polynomial<residue, N, Order>> replayed;
+    {
+      f4::trace_scope scope(trace, f4::tracing::replay);
+      replayed = varietas::groebner_basis(generators);
+      EXPECT_EQ(scope.replayed(), !unit) << "modulo " << q;
+    }
+    EXPECT_EQ(replayed, varietas::groebner_basis(generators)) << "modulo " << q;
+  }
+  residue::select(prime);
+}
+
+TEST(F4Trace, ReplaysARunModuloOtherPrimes) {
+  std::mt19937_64 rng(21);
+  for (int k = 0; k < 40; ++k) {
+    replay_against_full<3, grevlex>(random_integer_system<3>(rng, 3, 3, 4));
+  }
+}
+
+TEST(F4Trace, ReplaysUnderLexAndTheSaturationOrder) {
+  std::mt19937_64 rng(22);
+  for (int k = 0; k < 20; ++k) {
+    replay_against_full<3, lex>(random_integer_system<3>(rng, 3, 2, 3));
+    replay_against_full<4, block_order<1, lex, grevlex>>(random_integer_system<4>(rng, 3, 2, 4));
+  }
+}
+
+// A record of one ideal does not fit another, and the other is computed in
+// full; so does a record of the unit ideal, which is not kept.
+TEST(F4Trace, ComputesInFullWhereTheRecordDoesNotFit) {
+  namespace f4 = varietas::f4;
+  using poly = polynomial<residue, 2, grevlex>;
+  residue::select(prime);
+  const poly x = poly::variable(0);
+  const poly y = poly::variable(1);
+  const poly one = poly::constant(residue::raw(1));
+
+  f4::trace trace;
+  {
+    f4::trace_scope scope(trace, f4::tracing::record);
+    varietas::groebner_basis(std::vector<poly>{x * x - y, y * y - x});
+  }
+  const std::vector<poly> other{x * x * x - y, x * y - one};
+  {
+    f4::trace_scope scope(trace, f4::tracing::replay);
+    EXPECT_EQ(varietas::groebner_basis(other), by_buchberger(other));
+    EXPECT_FALSE(scope.replayed());
+  }
+
+  {
+    f4::trace_scope scope(trace, f4::tracing::record);
+    varietas::groebner_basis(std::vector<poly>{x * y - one, x});
+  }
+  const std::vector<poly> inconsistent{x * y - one, x};
+  {
+    f4::trace_scope scope(trace, f4::tracing::replay);
+    EXPECT_TRUE(varietas::is_unit_ideal(varietas::groebner_basis(inconsistent)));
+    EXPECT_FALSE(scope.replayed());
+  }
+}
+
+// Out of a scope, F4 neither records nor replays.
+TEST(F4Trace, IsLeftAloneOutsideAScope) {
+  namespace f4 = varietas::f4;
+  residue::select(prime);
+  std::mt19937_64 rng(23);
+  const auto system = random_integer_system<3>(rng, 3, 3, 4);
+  f4::trace trace;
+  { f4::trace_scope scope(trace, f4::tracing::record); }
+  varietas::groebner_basis(system.modulo_current_prime<grevlex>());
+  EXPECT_TRUE(trace.empty());
 }
 
 }  // namespace

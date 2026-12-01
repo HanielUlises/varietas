@@ -172,4 +172,30 @@ TEST(ModularGroebner, JoinsAsManyPrimesAsTheCoefficientsNeed) {
   EXPECT_GT(s.primes, 8u);
 }
 
+// The images after the first are replayed, and the answer is the one computed
+// with every image in full.
+TEST(ModularGroebner, ReplaysTheImagesAfterTheFirst) {
+  using poly = polynomial<rational, 2, grevlex>;
+  const poly x = poly::variable(0);
+  const poly y = poly::variable(1);
+  const rational big = varietas::rational_from_string("1234567890123456789012345678901234567/"
+                                            "98765432109876543210987654321");
+  const std::vector<poly> generators{x * x - poly::constant(big) * y,
+                                     y * y - poly::constant(big) * x - poly::constant(rational(1))};
+  for (const std::size_t threads : {1u, 3u}) {
+    varietas::modular::options replaying;
+    replaying.threads = threads;
+    varietas::modular::options full = replaying;
+    full.replay = false;
+    varietas::modular::statistics a;
+    varietas::modular::statistics b;
+    EXPECT_EQ(varietas::modular::groebner_basis(generators, &a, replaying),
+              varietas::modular::groebner_basis(generators, &b, full));
+    EXPECT_TRUE(a.lifted);
+    EXPECT_GT(a.replayed_images, a.primes / 2) << threads << " threads";
+    EXPECT_EQ(a.replay_departures, 0u);
+    EXPECT_EQ(b.replayed_images, 0u);
+  }
+}
+
 }  // namespace

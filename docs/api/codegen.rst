@@ -212,6 +212,29 @@ Reconstruction
    answer is the one Buchberger gives. On the saturated ideal of a 3R arm at a
    pose it is about sixteen times faster.
 
+.. cpp:class:: f4::trace
+
+   The runs of F4 one computation makes, recorded modulo one prime to be
+   replayed modulo others. The images of one ideal modulo different primes are
+   computed by the same steps for all but finitely many primes, and most of a
+   run is spent finding those steps: selecting pairs, the symbolic
+   preprocessing, and reducing rows that turn out to vanish, which on a
+   six-joint arm are nearly half of those reduced. A replay does only the
+   reductions that produced a basis element, and checks that each produces
+   one on the same monomials as before.
+
+.. cpp:class:: f4::trace_scope
+
+   ``f4::trace_scope scope(trace, f4::tracing::record)`` makes every run of F4
+   on this thread, for as long as the scope lives, record into the trace;
+   ``f4::tracing::replay`` makes each replay the next run recorded. A replay
+   the record does not fit, or for which there is no record of the right
+   shape, computes the basis in full, so the bases are the same either way, and
+   ``replayed()`` says whether every run in the scope was replayed. A record is
+   read and never written by a replay, so any number of threads can replay one
+   trace at once. On the saturated ideal of the industrial arm at a full pose a
+   replay takes 1.0 s and a full run 2.4 s, for the same basis.
+
 Bases over Q from Z/p
 =====================
 
@@ -237,6 +260,17 @@ Bases over Q from Z/p
    passes a check over :math:`\Q`. Several images are computed at once,
    ``options.threads`` of them, half the hardware threads and at most four by
    default, and the answer does not depend on how many.
+
+   **The images after the first batch are replayed.** One F4 run of the first
+   batch is recorded (:cpp:class:`f4::trace`), and modulo every later prime
+   only the reductions that produced an element are done again, each checked
+   to produce an element on the same monomials; a prime the record does not
+   fit is computed in full. A replay inherits the recorded prime's leading
+   monomials rather than finding its own, so a candidate a replay agrees with
+   is accepted only once an image computed in full, modulo a prime it was not
+   built from, agrees with it too. The first batch holds one such image back
+   for the purpose. ``options.replay = false`` computes every image in full;
+   the answer is the same.
 
    **The check is exact in one direction.** Every S-pair of the candidate
    :math:`G` reduces to zero over :math:`\Q` and every generator reduces to

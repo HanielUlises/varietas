@@ -37,6 +37,24 @@ Unreleased
   true one, a saturation by also showing the multiplier a unit on the finite
   quotient. That the ideal is no larger is not checked and holds with high
   probability. What cannot be checked is computed by Buchberger.
+* ``f4::trace`` and ``f4::trace_scope``, a run of F4 recorded modulo one prime
+  and replayed modulo others. A replay does only the reductions that produced
+  a basis element, with no pair selection, no symbolic preprocessing and none
+  of the rows that vanish, and checks that each produces an element on the
+  same monomials as before; a run the record does not fit is computed in full.
+  On the saturated ideal of the industrial arm at a full pose a replay takes
+  1.0 s and a full run 2.4 s, for the same basis.
+* The lifted bases replay every image after the first batch. A replay
+  inherits the recorded prime's leading monomials, so a candidate is accepted
+  only once an image computed in full, modulo a prime it was not built from,
+  agrees with it, and the first batch holds one back for the purpose. A full
+  pose of the industrial arm takes 7.8 s rather than 14 with every image in
+  full, and 18 before this release's other changes; a skewed wrist 4.3 s
+  rather than 6.4; an arm of the Universal Robots shape 4.0 s rather than 8.0.
+  ``options.replay = false`` computes every image in full.
+* F4's rows share the coefficients of the element they are a multiple of,
+  held in 32 bits, rather than each copying them, which matters most when
+  several images compete for memory.
 
 .. rubric:: Inverse kinematics
 

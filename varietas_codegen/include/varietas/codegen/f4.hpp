@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -41,11 +42,24 @@ namespace varietas {
 // The result is the reduced Gröbner basis, so it is the same object Buchberger
 // computes, element for element; nothing downstream can tell which algorithm
 // produced it, and the tests check that it cannot.
+//
+// A run can also be recorded and replayed modulo another prime (f4::trace,
+// below). The images of one ideal modulo different primes are computed by the
+// same steps for all but finitely many primes, and most of a run is spent
+// deciding what those steps are: selecting pairs, the symbolic preprocessing,
+// and reducing the rows that turn out to vanish, which on a six-joint arm are
+// nearly half of the rows reduced. A replay does only the reductions that
+// produced a basis element, and checks as it goes that each produces the
+// element it produced before, falling back to a full run where one does not.
 namespace f4 {
 
 namespace detail {
 
 using word = residue::word;
+// A coefficient as it is stored: below p, and p is below 2^31, so a word of
+// half the width holds it, and the rows that are read over and over during a
+// reduction take half the memory traffic.
+using value = std::uint32_t;
 
 template <std::size_t N>
 struct monomial_hash {
@@ -78,7 +92,7 @@ std::uint64_t divisibility_mask(const monomial<N>& m) noexcept {
 template <std::size_t N>
 struct element {
   std::vector<monomial<N>> monomials;
-  std::vector<word> coefficients;
+  std::vector<value> coefficients;
   unsigned sugar = 0;
   bool redundant = false;
 
@@ -112,10 +126,101 @@ bool operator==(const row_spec<N>& a, const row_spec<N>& b) noexcept {
   return a.element == b.element && a.multiplier == b.multiplier;
 }
 
-struct sparse_row {
-  std::vector<std::uint32_t> columns;  // increasing, that is decreasing monomials
-  std::vector<word> values;
+// A row of the matrix as the reduction reads it. A row that is a basis
+// element times a monomial has columns of its own and the element's
+// coefficients, which every multiple of that element shares rather than
+// copies.
+struct row_view {
+  const std::uint32_t* columns;  // increasing, that is decreasing monomials
+  const value* values;
+  std::size_t length;
 };
+
+// A row the reduction produced, which owns its storage.
+struct owned_row {
+  std::vector<std::uint32_t> columns;
+  std::vector<value> values;
+
+  row_view view() const { return row_view{columns.data(), values.data(), columns.size()}; }
+};
+
+// One round of a recorded run: its rows, each a basis element on columns that
+// are already numbered in decreasing order, the pivot each column started
+// with, and the rows whose reduction produced an element, in the order they
+// were reduced, with the columns of what they produced.
+template <std::size_t N>
+struct round_record {
+  std::vector<std::uint32_t> elements;
+  std::vector<std::size_t> row_offsets;  // row r is positions[offsets[r], offsets[r + 1])
+  std::vector<std::uint32_t> positions;
+  std::vector<std::int64_t> pivot;
+  std::vector<monomial<N>> columns;  // the monomial at each position
+  std::vector<std::uint32_t> reduced;
+  std::vector<std::vector<std::uint32_t>> produced;
+};
+
+struct run_record_base {
+  virtual ~run_record_base() = default;
+};
+
+// A whole run: the supports of the generators it started from, its rounds,
+// and the elements that were not made redundant by the end.
+template <std::size_t N, class Order>
+struct run_record : run_record_base {
+  std::vector<std::vector<monomial<N>>> generators;
+  std::vector<round_record<N>> rounds;
+  std::vector<std::uint32_t> kept;
+};
+
+// The reduction of one row by the pivots, in a dense accumulator held below
+// p^2 so that a product can be added without reducing it first. A pivot is an
+// index into `rows`, which holds the rows of the matrix and then those
+// produced so far. The pivots are monic; the result is made monic. False when
+// the row reduces to zero.
+inline bool reduce_row(const row_view& source, const std::vector<row_view>& rows,
+                       const std::vector<std::int64_t>& pivot, std::vector<word>& dense,
+                       word p, owned_row& out) {
+  const word p2 = p * p;
+  const std::size_t width = dense.size();
+  for (std::size_t k = 0; k < source.length; ++k) {
+    dense[source.columns[k]] = source.values[k];
+  }
+  out.columns.clear();
+  out.values.clear();
+  for (std::uint32_t c = source.columns[0]; c < width; ++c) {
+    if (dense[c] == 0) {
+      continue;
+    }
+    const word v = dense[c] % p;
+    dense[c] = 0;
+    if (v == 0) {
+      continue;
+    }
+    const std::int64_t pr = pivot[c];
+    if (pr < 0) {
+      out.columns.push_back(c);
+      out.values.push_back(static_cast<value>(v));
+      continue;
+    }
+    const row_view& by = rows[static_cast<std::size_t>(pr)];
+    const word factor = p - v;
+    for (std::size_t k = 1; k < by.length; ++k) {
+      word& slot = dense[by.columns[k]];
+      slot += factor * by.values[k];
+      if (slot >= p2) {
+        slot -= p2;
+      }
+    }
+  }
+  if (out.columns.empty()) {
+    return false;
+  }
+  const word inverse = residue::inverse_of(out.values.front());
+  for (value& v : out.values) {
+    v = static_cast<value>(v * inverse % p);
+  }
+  return true;
+}
 
 template <std::size_t N, class Order>
 class engine {
@@ -123,8 +228,8 @@ class engine {
   using mono = monomial<N>;
   using poly = polynomial<residue, N, Order>;
 
-  explicit engine(buchberger_statistics* statistics)
-      : p_(residue::prime()), statistics_(statistics) {}
+  explicit engine(buchberger_statistics* statistics, run_record<N, Order>* record = nullptr)
+      : p_(residue::prime()), statistics_(statistics), record_(record) {}
 
   // False when the ideal is the whole ring, which is found as soon as a constant
   // turns up and needs no further work.
@@ -137,11 +242,14 @@ class engine {
       const residue inverse = coefficient_traits<residue>::inverse(f.leading_coefficient());
       for (const auto& t : f.terms()) {
         e.monomials.push_back(t.mon);
-        e.coefficients.push_back((t.coeff * inverse).value());
+        e.coefficients.push_back(static_cast<value>((t.coeff * inverse).value()));
       }
       e.sugar = f.degree();
       if (e.leading().is_one()) {
         return false;
+      }
+      if (record_ != nullptr) {
+        record_->generators.push_back(e.monomials);
       }
       insert(std::move(e));
     }
@@ -149,6 +257,91 @@ class engine {
       if (!round()) {
         return false;
       }
+    }
+    if (record_ != nullptr) {
+      for (std::uint32_t k = 0; k < basis_.size(); ++k) {
+        if (!basis_[k].redundant) {
+          record_->kept.push_back(k);
+        }
+      }
+    }
+    return true;
+  }
+
+  // The recorded run again, modulo the prime now selected. False as soon as
+  // it departs from the record: a generator or a produced element with other
+  // monomials than before, which is what a prime unlucky for this ideal shows
+  // as, and the caller then computes the basis in full.
+  bool replay(const run_record<N, Order>& record, const std::vector<poly>& generators) {
+    std::size_t g = 0;
+    for (const poly& f : generators) {
+      if (f.is_zero()) {
+        continue;
+      }
+      if (g == record.generators.size() || f.size() != record.generators[g].size()) {
+        return false;
+      }
+      element<N> e;
+      const residue inverse = coefficient_traits<residue>::inverse(f.leading_coefficient());
+      std::size_t k = 0;
+      for (const auto& t : f.terms()) {
+        if (t.mon != record.generators[g][k++]) {
+          return false;
+        }
+        e.monomials.push_back(t.mon);
+        e.coefficients.push_back(static_cast<value>((t.coeff * inverse).value()));
+      }
+      basis_.push_back(std::move(e));
+      ++g;
+    }
+    if (g != record.generators.size()) {
+      return false;
+    }
+
+    std::vector<word> dense;
+    std::vector<row_view> rows;
+    for (const round_record<N>& round : record.rounds) {
+      const std::size_t count = round.elements.size();
+      rows.clear();
+      rows.reserve(count + round.reduced.size());
+      for (std::size_t r = 0; r < count; ++r) {
+        const element<N>& e = basis_[round.elements[r]];
+        const std::size_t begin = round.row_offsets[r];
+        if (round.row_offsets[r + 1] - begin != e.coefficients.size()) {
+          return false;
+        }
+        rows.push_back(row_view{round.positions.data() + begin, e.coefficients.data(),
+                                e.coefficients.size()});
+      }
+      std::vector<std::int64_t> pivot = round.pivot;
+      dense.assign(round.columns.size(), 0);
+      std::vector<owned_row> produced;
+      produced.reserve(round.reduced.size());
+      owned_row out;
+      for (std::size_t k = 0; k < round.reduced.size(); ++k) {
+        if (!reduce_row(rows[round.reduced[k]], rows, pivot, dense, p_, out) ||
+            out.columns != round.produced[k]) {
+          return false;
+        }
+        pivot[out.columns.front()] = static_cast<std::int64_t>(rows.size());
+        produced.push_back(out);
+        rows.push_back(produced.back().view());
+      }
+      for (const owned_row& row : produced) {
+        element<N> e;
+        e.monomials.reserve(row.columns.size());
+        for (const std::uint32_t c : row.columns) {
+          e.monomials.push_back(round.columns[c]);
+        }
+        e.coefficients = row.values;
+        basis_.push_back(std::move(e));
+      }
+    }
+    for (element<N>& e : basis_) {
+      e.redundant = true;
+    }
+    for (const std::uint32_t k : record.kept) {
+      basis_[k].redundant = false;
     }
     return true;
   }
@@ -358,34 +551,44 @@ class engine {
     }
 
     // Multiplying by a monomial preserves the order, so each row's columns
-    // come out already increasing.
-    std::vector<sparse_row> rows(specs.size());
-    for (std::size_t r = 0; r < specs.size(); ++r) {
-      sparse_row& row = rows[r];
-      row.values = basis_[specs[r].element].coefficients;
-      row.columns = std::move(row_columns[r]);
-      for (std::uint32_t& c : row.columns) {
-        c = position[c];
+    // come out already increasing. They are kept end to end in one array.
+    const std::size_t height = specs.size();
+    std::vector<std::size_t> offsets;
+    offsets.reserve(height + 1);
+    offsets.push_back(0);
+    std::vector<std::uint32_t> positions;
+    for (std::size_t r = 0; r < height; ++r) {
+      for (const std::uint32_t c : row_columns[r]) {
+        positions.push_back(position[c]);
       }
+      offsets.push_back(positions.size());
+    }
+    row_columns.clear();
+    std::vector<row_view> rows;
+    rows.reserve(height);
+    for (std::size_t r = 0; r < height; ++r) {
+      const element<N>& e = basis_[specs[r].element];
+      rows.push_back(row_view{positions.data() + offsets[r], e.coefficients.data(),
+                              e.coefficients.size()});
     }
 
     // A pivot per leading column: every reducer, and for each lcm the
     // shortest of the rows leading there. The others are what get reduced.
     std::vector<std::int64_t> pivot(width, -1);
-    for (std::size_t r = 0; r < rows.size(); ++r) {
+    for (std::size_t r = 0; r < height; ++r) {
       if (is_reducer[r]) {
-        pivot[rows[r].columns.front()] = static_cast<std::int64_t>(r);
+        pivot[rows[r].columns[0]] = static_cast<std::int64_t>(r);
       }
     }
     std::vector<std::size_t> to_reduce;
-    for (std::size_t r = 0; r < rows.size(); ++r) {
+    for (std::size_t r = 0; r < height; ++r) {
       if (is_reducer[r]) {
         continue;
       }
-      std::int64_t& slot = pivot[rows[r].columns.front()];
+      std::int64_t& slot = pivot[rows[r].columns[0]];
       if (slot < 0) {
         slot = static_cast<std::int64_t>(r);
-      } else if (rows[r].columns.size() < rows[static_cast<std::size_t>(slot)].columns.size()) {
+      } else if (rows[r].length < rows[static_cast<std::size_t>(slot)].length) {
         to_reduce.push_back(static_cast<std::size_t>(slot));
         slot = static_cast<std::int64_t>(r);
       } else {
@@ -394,61 +597,46 @@ class engine {
     }
     count(&buchberger_statistics::pairs_reduced, to_reduce.size());
 
-    // Reduction, one row at a time, in a dense accumulator held below p^2 so
-    // that a product can be added without reducing it first.
-    const word p = p_;
-    const word p2 = p * p;
+    round_record<N>* recording = nullptr;
+    if (record_ != nullptr) {
+      record_->rounds.emplace_back();
+      recording = &record_->rounds.back();
+      recording->elements.reserve(height);
+      for (std::size_t r = 0; r < height; ++r) {
+        recording->elements.push_back(specs[r].element);
+      }
+      recording->row_offsets = offsets;
+      recording->positions = positions;
+      recording->pivot = pivot;
+      recording->columns.reserve(width);
+      for (std::size_t k = 0; k < width; ++k) {
+        recording->columns.push_back(columns[order[k]]);
+      }
+    }
+
     std::vector<word> dense(width, 0);
-    std::vector<sparse_row> produced;
+    std::vector<owned_row> produced;
+    produced.reserve(to_reduce.size());
+    rows.reserve(height + to_reduce.size());
     std::sort(to_reduce.begin(), to_reduce.end(), [&](std::size_t a, std::size_t b) {
-      return rows[a].columns.front() < rows[b].columns.front();
+      return rows[a].columns[0] < rows[b].columns[0];
     });
+    owned_row out;
     for (const std::size_t r : to_reduce) {
-      const sparse_row& source = rows[r];
-      for (std::size_t k = 0; k < source.columns.size(); ++k) {
-        dense[source.columns[k]] = source.values[k];
-      }
-      sparse_row out;
-      for (std::uint32_t c = source.columns.front(); c < width; ++c) {
-        if (dense[c] == 0) {
-          continue;
-        }
-        const word v = dense[c] % p;
-        dense[c] = 0;
-        if (v == 0) {
-          continue;
-        }
-        const std::int64_t pr = pivot[c];
-        if (pr < 0) {
-          out.columns.push_back(c);
-          out.values.push_back(v);
-          continue;
-        }
-        const sparse_row& by = static_cast<std::size_t>(pr) < rows.size()
-                                   ? rows[static_cast<std::size_t>(pr)]
-                                   : produced[static_cast<std::size_t>(pr) - rows.size()];
-        const word factor = p - v;  // pivots are monic
-        for (std::size_t k = 1; k < by.columns.size(); ++k) {
-          word& slot = dense[by.columns[k]];
-          slot += factor * by.values[k];
-          if (slot >= p2) {
-            slot -= p2;
-          }
-        }
-      }
-      if (out.columns.empty()) {
+      if (!reduce_row(rows[r], rows, pivot, dense, p_, out)) {
         count(&buchberger_statistics::reductions_to_zero);
         continue;
       }
-      const word inverse = residue::inverse_of(out.values.front());
-      for (word& v : out.values) {
-        v = v * inverse % p;
+      if (recording != nullptr) {
+        recording->reduced.push_back(static_cast<std::uint32_t>(r));
+        recording->produced.push_back(out.columns);
       }
-      pivot[out.columns.front()] = static_cast<std::int64_t>(rows.size() + produced.size());
-      produced.push_back(std::move(out));
+      pivot[out.columns.front()] = static_cast<std::int64_t>(rows.size());
+      produced.push_back(out);
+      rows.push_back(produced.back().view());
     }
 
-    for (const sparse_row& row : produced) {
+    for (const owned_row& row : produced) {
       element<N> e;
       e.sugar = lowest;
       e.monomials.reserve(row.columns.size());
@@ -474,9 +662,94 @@ class engine {
 
   word p_;
   buchberger_statistics* statistics_;
+  run_record<N, Order>* record_;
   std::vector<element<N>> basis_;
   std::vector<active_element> active_;
   std::vector<critical_pair<N>> pairs_;
+};
+
+}  // namespace detail
+
+// The runs of F4 one computation makes, recorded modulo one prime to be
+// replayed modulo others.
+//
+namespace detail {
+struct trace_access;
+}
+
+// A trace is filled in a trace_scope that records, and read in scopes that
+// replay, any number of them at once on different threads, since a replay
+// only reads it. Each call to F4 in a scope takes the next run of the trace,
+// so a computation that calls F4 more than once replays each call from its
+// own record, provided it makes the same calls in the same order.
+class trace {
+ public:
+  bool empty() const { return runs_.empty(); }
+
+ private:
+  friend class trace_scope;
+  friend struct detail::trace_access;
+
+  // Null where the recorded run found the unit ideal, which is not replayed.
+  std::vector<std::shared_ptr<const detail::run_record_base>> runs_;
+};
+
+enum class tracing { record, replay };
+
+// For as long as it lives, every run of F4 on this thread records into the
+// trace, replacing what it held, or replays from it. A replay that departs
+// from its record, or finds none of the right shape, computes the basis in
+// full instead, so the bases a scope returns are the same either way, and
+// replayed() says whether every one was replayed.
+class trace_scope {
+ public:
+  trace_scope(trace& t, tracing mode) : trace_(t), mode_(mode), outer_(current()) {
+    if (mode_ == tracing::record) {
+      trace_.runs_.clear();
+    }
+    current() = this;
+  }
+  ~trace_scope() { current() = outer_; }
+  trace_scope(const trace_scope&) = delete;
+  trace_scope& operator=(const trace_scope&) = delete;
+
+  bool replayed() const { return mode_ == tracing::replay && !departed_; }
+
+ private:
+  friend struct detail::trace_access;
+
+  static trace_scope*& current() {
+    thread_local trace_scope* scope = nullptr;
+    return scope;
+  }
+
+  trace& trace_;
+  tracing mode_;
+  trace_scope* outer_;
+  std::size_t next_ = 0;
+  bool departed_ = false;
+};
+
+namespace detail {
+
+// What basis() needs of the scope it runs in.
+struct trace_access {
+  static trace_scope* scope() { return trace_scope::current(); }
+  static bool replaying(const trace_scope& s) { return s.mode_ == tracing::replay; }
+  static bool recording(const trace_scope& s) { return s.mode_ == tracing::record; }
+
+  // The next recorded run, if it is one of this shape.
+  template <std::size_t N, class Order>
+  static const run_record<N, Order>* next(trace_scope& s) {
+    const std::size_t index = s.next_++;
+    const auto& runs = s.trace_.runs_;
+    return index < runs.size() ? dynamic_cast<const run_record<N, Order>*>(runs[index].get())
+                               : nullptr;
+  }
+  static void depart(trace_scope& s) { s.departed_ = true; }
+  static void keep(trace_scope& s, std::shared_ptr<const run_record_base> run) {
+    s.trace_.runs_.push_back(std::move(run));
+  }
 };
 
 }  // namespace detail
@@ -487,8 +760,30 @@ template <std::size_t N, class Order>
 std::vector<polynomial<residue, N, Order>> basis(
     const std::vector<polynomial<residue, N, Order>>& generators,
     buchberger_statistics* statistics = nullptr) {
-  detail::engine<N, Order> run(statistics);
-  if (!run.run(generators)) {
+  using access = detail::trace_access;
+  using record_type = detail::run_record<N, Order>;
+  trace_scope* scope = access::scope();
+
+  if (scope != nullptr && access::replaying(*scope)) {
+    if (const record_type* record = access::next<N, Order>(*scope)) {
+      detail::engine<N, Order> replay(nullptr);
+      if (replay.replay(*record, generators)) {
+        return replay.basis();
+      }
+    }
+    access::depart(*scope);
+  }
+
+  std::shared_ptr<record_type> record;
+  if (scope != nullptr && access::recording(*scope)) {
+    record = std::make_shared<record_type>();
+  }
+  detail::engine<N, Order> run(statistics, record.get());
+  const bool proper = run.run(generators);
+  if (record != nullptr) {
+    access::keep(*scope, proper ? std::move(record) : nullptr);
+  }
+  if (!proper) {
     return {polynomial<residue, N, Order>::constant(residue::raw(1))};
   }
   return run.basis();

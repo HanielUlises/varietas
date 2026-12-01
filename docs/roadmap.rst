@@ -54,22 +54,23 @@ cofactors could be lifted as the basis is, from F4 runs that record them, and
 checking them is multiplication rather than reduction. Or a degree bound for
 those cofactors, after which membership is one linear system.
 
-Faster images
-=============
+Faster row operations
+=====================
 
-**Why.** On six joints one image is one to three seconds, and the
-coefficients need ten to thirty primes. Images are computed four at a time,
-since more contend for memory and gain nothing on the laptop it was measured
+**Why.** On six joints the images after the first are replayed from it now
+(:doc:`api/codegen`), and a replay does only the reductions that produced a
+basis element, about a second on the industrial arm against two and a half
+for a full run. What is left of a replay is almost all row operations, and
+four images at a time contend for memory: a replay alone takes a second, and
+four together about one and a half.
+
+**What is needed.** The row operations written for the machine: delayed
+reduction modulo :math:`p` across several rows, rows stored by blocks so that
+a pivot's columns are read from cache rather than memory, and the reducer rows
+that only ever served reductions to zero left out of the replay. The same
+replay could serve the reconstruction, whose samples share their shape too,
+once its samples rather than its linear systems are what it spends its time
 on.
-
-**What is needed.** The images of one ideal modulo different primes share
-their shape, so the matrices F4 built for the first prime can be rebuilt for
-the next with new coefficients and without the pair selection, the symbolic
-preprocessing, or the rows that reduced to zero, which on the six-joint arm
-are more than half of them. The same trace serves the reconstruction, whose
-samples share their shape too. The row operations themselves would gain from
-being written for the machine: delayed reduction modulo :math:`p` across
-several rows, and rows stored by blocks.
 
 The linear systems of the reconstruction
 ========================================

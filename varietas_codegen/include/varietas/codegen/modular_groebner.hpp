@@ -13,6 +13,7 @@
 
 #include <gmpxx.h>
 
+#include "varietas/codegen/f4.hpp"
 #include "varietas/codegen/modular_gcd.hpp"
 #include "varietas/codegen/prime_field.hpp"
 #include "varietas/codegen/rational.hpp"
@@ -70,6 +71,18 @@ namespace varietas {
 // instance, and whatever runs out of primes, is computed by Buchberger
 // instead, so this never returns less than the exact computation would, only
 // sooner, and the statistics say which route was taken.
+//
+// The images after the first are replayed from it (f4::trace in
+// varietas/codegen/f4.hpp): F4 is run in full once, recording its steps, and
+// modulo every later prime only the reductions that produced an element are
+// done again, each checked to produce an element on the same monomials. A
+// prime the record does not fit is computed in full. A replay cannot find a
+// row that vanished modulo the recorded prime and not modulo its own, so its
+// leading monomials are evidence only of the recorded prime's; the vote among
+// the groups would be one prime voting many times. So a candidate is accepted
+// only once an image computed in full, modulo a prime it was not built from,
+// agrees with it, and the record is replaced by such an image's whenever the
+// two disagree and the group of the full image is the larger.
 namespace modular {
 
 struct statistics {
@@ -79,6 +92,8 @@ struct statistics {
   std::size_t outvoted_primes = 0;  // leading monomials other than the majority's
   std::size_t reconstructions = 0;  // attempts at rational reconstruction
   std::size_t candidates_rejected = 0;
+  std::size_t replayed_images = 0;   // images replayed from the first rather than computed
+  std::size_t replay_departures = 0;  // replays the record did not fit, computed in full
   std::size_t coefficient_bits = 0;  // the largest numerator or denominator
   bool lifted = false;               // false if Buchberger computed it instead
   double image_seconds = 0.0;
@@ -99,6 +114,9 @@ struct options {
   // the nineteen it needed took 21 s four at a time, 24 s eight at a time and 33 s
   // sixteen at a time.
   std::size_t threads = 0;
+  // Whether the images after the first are replayed from it. The answer is
+  // the same either way; false computes every image in full.
+  bool replay = true;
 };
 
 namespace detail {
@@ -157,6 +175,9 @@ struct group {
   std::size_t next_attempt = 1;
   std::vector<polynomial<rational, N, Order>> candidate;
   bool have_candidate = false;
+  // A replayed image agreed with the candidate, which is then worth an image
+  // computed in full to confirm it.
+  bool seconded = false;
 };
 
 // True when the candidate maps to exactly the image modulo the current prime.
@@ -344,14 +365,30 @@ bool lift(const image_function<N, Order>& image_of, const check_function<N, Orde
     threads = std::min<std::size_t>(4, std::thread::hardware_concurrency() / 2);
   }
   threads = std::max<std::size_t>(1, threads);
+  // How an image is to be computed: in full and recorded, in full, or
+  // replayed from the record.
+  enum class plan { record, full, replay };
   struct computed {
     word prime = 0;
+    plan how = plan::full;
     bool usable = false;
+    bool replayed = false;  // false for a replay the record did not fit
     std::vector<polynomial<residue, N, Order>> basis;
   };
   std::vector<computed> batch;
   std::size_t next_in_batch = 0;
   std::size_t next_index = 0;
+
+  // The record replays follow, the leading monomials of the image it was
+  // recorded from, and the record of the latest image recorded since.
+  f4::trace trace;
+  std::vector<exponents<N>> trace_leading;
+  f4::trace fresh;
+  // An image of the first batch, computed in full and held back, so that the
+  // first candidate can be confirmed without waiting for a batch to compute
+  // one: its prime is one the candidate was not built from.
+  computed reserve;
+  bool have_reserve = false;
 
   for (;;) {
     if (next_in_batch == batch.size()) {
@@ -360,18 +397,47 @@ bool lift(const image_function<N, Order>& image_of, const check_function<N, Orde
       }
       // The next batch, one prime per thread. The primes are found here first,
       // since the list of them is shared and filled on demand.
+      //
+      // Until there is a record, every image of a batch is computed in full,
+      // the first recorded and, of the first batch, the last held back. After,
+      // the images are replayed, except that the first is computed in full
+      // and recorded whenever a candidate a replay has agreed with is waiting
+      // for one to agree with it too.
+      bool waiting = false;
+      for (const auto& g : groups) {
+        waiting = waiting || (g.have_candidate && g.seconded);
+      }
+      const bool first = next_index == 0;
+      const bool replaying = opts.replay && !trace.empty();
       const std::size_t size = std::min(threads, opts.max_primes - next_index);
       batch.assign(size, computed{});
       for (std::size_t k = 0; k < size; ++k) {
         batch[k].prime = modular_detail::nth_prime_below_2_31(next_index + k);
+        if (!opts.replay) {
+          batch[k].how = plan::full;
+        } else if (k == 0 && (!replaying || waiting)) {
+          batch[k].how = plan::record;
+        } else {
+          batch[k].how = replaying ? plan::replay : plan::full;
+        }
       }
       next_index += size;
       next_in_batch = 0;
       const auto image_start = clock::now();
       const auto work = [&](std::size_t k) {
-        residue::select(batch[k].prime);
+        computed& item = batch[k];
+        residue::select(item.prime);
         residue::clear_undefined_image();
-        batch[k].usable = image_of(batch[k].basis) && !residue::undefined_image();
+        if (item.how == plan::full) {
+          item.usable = image_of(item.basis);
+        } else {
+          f4::trace_scope scope(item.how == plan::record ? fresh : trace,
+                                item.how == plan::record ? f4::tracing::record
+                                                         : f4::tracing::replay);
+          item.usable = image_of(item.basis);
+          item.replayed = scope.replayed();
+        }
+        item.usable = item.usable && !residue::undefined_image();
       };
       if (size == 1) {
         work(0);
@@ -386,6 +452,11 @@ bool lift(const image_function<N, Order>& image_of, const check_function<N, Orde
         }
       }
       s.image_seconds += since(image_start);
+      if (first && opts.replay && size > 1 && batch.back().usable) {
+        reserve = std::move(batch.back());
+        have_reserve = true;
+        batch.pop_back();
+      }
     }
     computed& item = batch[next_in_batch++];
     if (!item.usable) {
@@ -393,6 +464,12 @@ bool lift(const image_function<N, Order>& image_of, const check_function<N, Orde
       continue;
     }
     ++s.primes;
+    if (item.replayed) {
+      ++s.replayed_images;
+    } else if (item.how == plan::replay) {
+      ++s.replay_departures;
+    }
+    const bool full = !item.replayed;
     const word p = item.prime;
     residue::select(p);
     residue::clear_undefined_image();
@@ -413,10 +490,43 @@ bool lift(const image_function<N, Order>& image_of, const check_function<N, Orde
     }
     group<N, Order>& g = groups[gi];
 
+    // The first record, or a better one: a full image that disagrees with the
+    // record and whose group has caught up with the record's.
+    if (item.how == plan::record && !fresh.empty()) {
+      bool adopt = trace.empty();
+      if (!adopt && leading != trace_leading) {
+        std::size_t recorded = 0;
+        for (const auto& other : groups) {
+          if (other.leading == trace_leading) {
+            recorded = other.primes;
+          }
+        }
+        adopt = g.primes + 1 >= recorded;
+      }
+      if (adopt) {
+        std::swap(trace, fresh);
+        trace_leading = leading;
+      }
+    }
+
     const auto lifting_start = clock::now();
-    // A candidate meets its first prime it was not built from here.
-    if (g.have_candidate) {
+    // A candidate meets its first prime it was not built from here. A
+    // replayed image can refute it, or second it, but only a full one can
+    // confirm it.
+    if (g.have_candidate && !full) {
+      residue::select(p);
+      if (agrees(g.candidate, basis)) {
+        g.seconded = true;
+      } else {
+        g.have_candidate = false;
+        g.seconded = false;
+        ++s.candidates_rejected;
+      }
+      residue::select(p);
+      residue::clear_undefined_image();
+    } else if (g.have_candidate) {
       g.have_candidate = false;
+      g.seconded = false;
       residue::select(p);
       if (agrees(g.candidate, basis)) {
         s.lifting_seconds += since(lifting_start);
@@ -443,15 +553,24 @@ bool lift(const image_function<N, Order>& image_of, const check_function<N, Orde
     for (const auto& other : groups) {
       majority = majority && other.primes <= g.primes;
     }
-    if (majority && g.primes >= g.next_attempt) {
+    // A seconded candidate stands until a full image decides it; built again
+    // from one more prime it would be the same.
+    if (majority && g.primes >= g.next_attempt && !g.seconded) {
       ++s.reconstructions;
       g.have_candidate = reconstruct(g, s.coefficient_bits);
       g.next_attempt = g.primes + std::max<std::size_t>(1, g.primes / 4);
     }
     s.lifting_seconds += since(lifting_start);
+
+    // The held-back image is the next one seen once a candidate is seconded.
+    if (g.have_candidate && g.seconded && have_reserve) {
+      batch.insert(batch.begin() + static_cast<std::ptrdiff_t>(next_in_batch),
+                   std::move(reserve));
+      have_reserve = false;
+    }
   }
 
-  s.wasted_images = batch.size() - next_in_batch;
+  s.wasted_images = batch.size() - next_in_batch + (have_reserve ? 1 : 0);
   std::size_t largest = 0;
   for (const auto& g : groups) {
     largest = std::max(largest, g.primes);

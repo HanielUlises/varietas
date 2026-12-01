@@ -57,13 +57,15 @@ joints and complete at six, at the pose of a rational configuration:
      - 29 ms
    * - 6
      - not observed to finish
-     - 20 to 30 s, eight solutions
+     - 7.8 s, eight solutions
 
-At six joints the time is the images: nineteen primes for coefficients of
-262 bits, each image one F4 run of a few seconds, four at a time. A six-joint
-arm without a spherical wrist is no harder here than one with: an arm of the
-Universal Robots shape takes about sixteen seconds and has its eight
-solutions too.
+At six joints the time is the images: twenty primes for coefficients of 262
+bits, four at a time. The first four are F4 runs of about two and a half
+seconds, one of them recorded and one held back to confirm the answer; the
+rest replay the recorded run, doing only the reductions that produced an
+element, in about a second each. A six-joint arm without a spherical wrist is
+no harder here than one with: an arm of the Universal Robots shape takes
+about four seconds and has its eight solutions too.
 
 The pose has to be exact
 ========================
