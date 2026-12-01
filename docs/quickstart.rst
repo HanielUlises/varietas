@@ -165,7 +165,7 @@ The third, ``solve_all.launch.py``, takes an arm nothing else in the library
 could solve before 0.2.0. Its three axes are pairwise skew, so the decoupling
 refuses it, and the symbolic solve over :math:`\Q(x,y,z)` does not finish in an
 hour. Its solver is reconstructed from fixed poses during the build, in about
-forty seconds, and two copies of the arm follow one target. The first draws
+five seconds, and two copies of the arm follow one target. The first draws
 every configuration the generated solver returns, each branch keeping its
 colour from frame to frame. The second is driven by damped least squares
 warm-started from its last answer, as a tracking controller would drive it,

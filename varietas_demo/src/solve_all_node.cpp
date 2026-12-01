@@ -64,13 +64,19 @@ struct rgb {
 };
 
 // One colour per branch, equally saturated, so that no branch reads as the
-// answer and the others as alternatives.
+// answer and the others as alternatives. They are the first four of the
+// categorical palette plotting libraries default to, drawn on white.
 const rgb kColours[4] = {
-    {0.35, 0.70, 1.00},
-    {1.00, 0.62, 0.22},
-    {0.40, 0.90, 0.50},
-    {0.92, 0.45, 0.86},
+    {0.122, 0.467, 0.706},
+    {1.000, 0.498, 0.055},
+    {0.173, 0.627, 0.173},
+    {0.580, 0.404, 0.741},
 };
+// The path where every configuration reaches it, where some do, and where
+// none does; the last is also the colour of a target nothing reaches.
+const rgb kInk{0.15, 0.15, 0.15};
+const rgb kSome{0.62, 0.62, 0.62};
+const rgb kNone{0.839, 0.153, 0.157};
 
 double wrapped(double a) {
   a = std::fmod(a + M_PI, 2.0 * M_PI);
@@ -434,7 +440,7 @@ class solve_all_node : public rclcpp::Node {
     }
     lines.type = visualization_msgs::msg::Marker::LINE_LIST;
     lines.scale.x = 0.014;
-    lines.color.r = lines.color.g = lines.color.b = 0.85;
+    lines.color.r = lines.color.g = lines.color.b = 0.2;
     lines.color.a = 0.8;
     // link_frames leads with the base frame, so joint i's frame is entry i + 1,
     // and a revolute joint's rotation fixes its own axis, so the axis in the
@@ -480,7 +486,7 @@ class solve_all_node : public rclcpp::Node {
 
     // The iterating arm, in the colour of its branch, or grey when it has
     // stalled short of the target.
-    const rgb stalled{0.62, 0.62, 0.66};
+    const rgb stalled{0.72, 0.72, 0.72};
     const rgb& shade = (ok && on_branch >= 0) ? kColours[on_branch] : stalled;
     draw_arm(array, iterate_q_, shift, shade, ok ? 0.95 : 0.8, 4 * kStride, stamp, true);
 
@@ -494,7 +500,7 @@ class solve_all_node : public rclcpp::Node {
       plinth.pose.position.x = at[0];
       plinth.pose.position.y = at[1];
       plinth.pose.position.z = -0.04;
-      plinth.color.r = plinth.color.g = plinth.color.b = 0.36;
+      plinth.color.r = plinth.color.g = plinth.color.b = 0.62;
       plinth.color.a = 1.0;
       array.markers.push_back(plinth);
 
@@ -505,9 +511,10 @@ class solve_all_node : public rclcpp::Node {
       goal.pose.position.y = target[1] + at[1];
       goal.pose.position.z = target[2] + at[2];
       const bool reached = side == 0 ? !configurations.empty() : ok;
-      goal.color.r = reached ? 0.97 : 0.96;
-      goal.color.g = reached ? 0.97 : 0.76;
-      goal.color.b = reached ? 0.97 : 0.18;
+      const rgb& dot = reached ? kInk : kNone;
+      goal.color.r = dot.r;
+      goal.color.g = dot.g;
+      goal.color.b = dot.b;
       goal.color.a = 1.0;
       array.markers.push_back(goal);
 
@@ -516,15 +523,12 @@ class solve_all_node : public rclcpp::Node {
       path.scale.x = 0.013;
       for (std::size_t i = 1; i < trail_.size(); ++i) {
         std_msgs::msg::ColorRGBA c;
-        c.a = 0.8f;
+        c.a = 0.9f;
         const int n = trail_[i].found;
-        if (n <= 0) {
-          c.r = 0.96f; c.g = 0.76f; c.b = 0.18f;
-        } else if (n < kBranches) {
-          c.r = 0.55f; c.g = 0.80f; c.b = 0.95f;
-        } else {
-          c.r = 0.93f; c.g = 0.93f; c.b = 0.95f;
-        }
+        const rgb& shade = n <= 0 ? kNone : (n < kBranches ? kSome : kInk);
+        c.r = static_cast<float>(shade.r);
+        c.g = static_cast<float>(shade.g);
+        c.b = static_cast<float>(shade.b);
         geometry_msgs::msg::Point a = point_of(vec3(trail_[i - 1].at[0], trail_[i - 1].at[1],
                                                     trail_[i - 1].at[2]) + at);
         geometry_msgs::msg::Point b =
@@ -558,7 +562,7 @@ class solve_all_node : public rclcpp::Node {
     m.pose.position.y = at[1];
     m.pose.position.z = 2.5;
     m.scale.z = 0.18;
-    m.color.r = m.color.g = m.color.b = 0.93;
+    m.color.r = m.color.g = m.color.b = 0.1;
     m.color.a = 0.95;
     m.text = text;
     return m;
