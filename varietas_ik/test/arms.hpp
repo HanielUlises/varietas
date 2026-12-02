@@ -230,6 +230,49 @@ inline chain<rational> broken_wrist_six() {
   return moved;
 }
 
+// A six-joint arm of no special shape: no two axes parallel, no three meeting,
+// axes along rational directions that are not coordinate ones, and one
+// placement that turns its frame. Nothing splits it, and at a general pose it
+// has sixteen configurations, the most a six-joint arm can have.
+inline chain<rational> general_six() {
+  const auto I = rigid_transform<rational>::identity();
+  const auto r = [](long n, long d) { return varietas::make_rational(n, d); };
+  chain<rational> robot("general_6r");
+  robot.add_joint(revolute_joint<rational>("g1", vector3<rational>::unit(2), I));
+  robot.add_joint(revolute_joint<rational>("g2", vector3<rational>(r(2, 7), r(3, 7), r(6, 7)),
+                                           at(r(1, 10), nil(), r(2, 5))));
+  robot.add_joint(revolute_joint<rational>(
+      "g3", vector3<rational>(nil(), r(3, 5), r(4, 5)),
+      rigid_transform<rational>(varietas::rotation_from_quaternion(unit(), r(1, 2), nil(), r(1, 3)),
+                                vector3<rational>(r(1, 20), r(1, 10), r(9, 20)))));
+  robot.add_joint(revolute_joint<rational>("g4", vector3<rational>(r(4, 9), r(1, 9), r(8, 9)),
+                                           at(r(2, 5), r(-1, 20), r(1, 25))));
+  robot.add_joint(revolute_joint<rational>("g5", vector3<rational>(r(3, 13), r(4, 13), r(12, 13)),
+                                           at(r(1, 50), r(3, 50), r(1, 10))));
+  robot.add_joint(revolute_joint<rational>("g6", vector3<rational>(r(2, 3), r(-1, 3), r(2, 3)),
+                                           at(r(1, 25), r(1, 20), r(1, 40))));
+  robot.set_tool(at(r(1, 20), nil(), r(1, 10)));
+  return robot;
+}
+
+// An arm of the shape Universal Robots build: a base about z, then shoulder,
+// elbow and first wrist joint about three parallel axes, then a wrist about z
+// and a last joint about y, each axis offset from the last so that no three
+// meet. Nothing splits it at a wrist centre, and it has eight configurations.
+// The lengths are those of a common five-kilogram arm.
+inline chain<rational> ur_style_six() {
+  const auto r = [](long n, long d) { return varietas::make_rational(n, d); };
+  chain<rational> robot("ur_style_6r");
+  robot.add_joint(revolute_joint<rational>("u1", vector3<rational>::unit(2), at(nil(), nil(), r(89, 1000))));
+  robot.add_joint(revolute_joint<rational>("u2", vector3<rational>::unit(1), at(nil(), r(17, 125), nil())));
+  robot.add_joint(revolute_joint<rational>("u3", vector3<rational>::unit(1), at(nil(), r(-3, 25), r(17, 40))));
+  robot.add_joint(revolute_joint<rational>("u4", vector3<rational>::unit(1), at(nil(), nil(), r(49, 125))));
+  robot.add_joint(revolute_joint<rational>("u5", vector3<rational>::unit(2), at(nil(), r(93, 1000), nil())));
+  robot.add_joint(revolute_joint<rational>("u6", vector3<rational>::unit(1), at(nil(), nil(), r(19, 200))));
+  robot.set_tool(at(nil(), r(41, 500), nil()));
+  return robot;
+}
+
 }  // namespace varietas_test
 
 #endif

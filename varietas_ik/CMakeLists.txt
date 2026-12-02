@@ -39,6 +39,12 @@ if(BUILD_TESTING)
   target_link_libraries(test_lifted_ideal ${PROJECT_NAME})
   target_include_directories(test_lifted_ideal PRIVATE test)
 
+  # Six joints by elimination: one F4 image modulo a prime for each arm, to
+  # count its configurations.
+  ament_add_gtest(test_general_6r test/test_general_6r.cpp TIMEOUT 600)
+  target_link_libraries(test_general_6r ${PROJECT_NAME})
+  target_include_directories(test_general_6r PRIVATE test)
+
   ament_add_gtest(test_decoupled_ik test/test_decoupled_ik.cpp TIMEOUT 600)
   target_link_libraries(test_decoupled_ik ${PROJECT_NAME})
   target_include_directories(test_decoupled_ik PRIVATE test)
