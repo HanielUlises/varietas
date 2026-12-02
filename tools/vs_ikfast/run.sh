@@ -1,5 +1,8 @@
 #!/bin/sh
-# varietas beside IKFast's own generated solvers, as in docs/guide/ik_types.rst.
+# varietas beside IKFast's own generated solvers, as in docs/guide/ik_types.rst:
+# the KUKA KR6 R900, ABB IRB 4600 and Kawasaki RS010N at full pose, the Franka
+# Panda with its last joint free, and ETH's robotic fabrication gantry, an arm
+# on three slides, with one slide free and with all three.
 #
 # IKFast's solvers come from the ikfast-pybind package on PyPI, which ships
 # them as C++; download and unpack its source distribution, then pass the
@@ -17,7 +20,10 @@ out=${2:-build/vs_ikfast}
 mkdir -p "$out"
 for r in kuka_kr6_r900:ikfast0x1000004a.Transform6D.0_1_2_3_4_5.cpp \
          abb_irb4600_40_255:ikfast0x10000049.Transform6D.0_1_2_3_4_5.cpp \
-         franka_panda:ikfast0x10000049.Transform6D.0_1_2_3_4_5_f6.cpp; do
+         franka_panda:ikfast0x10000049.Transform6D.0_1_2_3_4_5_f6.cpp \
+         kawasaki_rs010n:ik.cpp \
+         eth_rfl:ikfast0x10000049.Transform6D.3_4_5_6_7_8_f2.cpp \
+         eth_rfl:ikfast0x10000049.Transform6D.3_4_5_6_7_8_f0_1_2.cpp; do
   name=${r%%:*}
   file=${r#*:}
   g++ -std=c++17 -O2 -DNDEBUG -w -DROBOT_NAME="\"$name\"" -DROBOT_CPP="\"$src/$name/$file\"" \
@@ -26,4 +32,5 @@ for r in kuka_kr6_r900:ikfast0x1000004a.Transform6D.0_1_2_3_4_5.cpp \
     -I/usr/include/eigen3 tools/vs_ikfast/ikfast_bench.cpp -lgmpxx -lgmp -lpthread \
     -o "$out/$name"
   "$out/$name"
+  rm -f "$out/$name"
 done

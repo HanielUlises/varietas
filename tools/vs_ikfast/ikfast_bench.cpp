@@ -44,6 +44,19 @@ int main() {
   vector3<rational> previous(rational(0), rational(0), rational(0));
   for (int i = 0; i < n; ++i) {
     std::vector<double> q = zero;
+    // A joint that leaves the rotation as it was slides: its axis is the
+    // direction a unit displacement moves the tool.
+    q[i] = 0.5;
+    Vec ts;
+    Mat rs;
+    fk(q, ts, rs);
+    if ((rs - mr).cwiseAbs().maxCoeff() < 1e-12) {
+      const Vec d = (ts - mt) / 0.5;
+      const vector3<rational> axis(snap(d[0], 1), snap(d[1], 1), snap(d[2], 1));
+      robot.add_joint(prismatic_joint<rational>("j" + std::to_string(i + 1), axis,
+                                                rigid_transform<rational>::identity()));
+      continue;
+    }
     q[i] = M_PI / 2;
     Vec t;
     Mat r;
@@ -150,7 +163,9 @@ int main() {
     for (const auto& x : b) worst_va = std::max(worst_va, miss(x));
     const auto gap = [&](const std::vector<double>& x, const std::vector<double>& y) {
       double far = 0;
-      for (int i = 0; i < n; ++i) far = std::max(far, std::abs(std::remainder(x[i] - y[i], 2 * M_PI)));
+      for (int i = 0; i < n; ++i)
+        far = std::max(far, robot.joints()[i].type == joint_type::prismatic ? std::abs(x[i] - y[i])
+                                                                             : std::abs(std::remainder(x[i] - y[i], 2 * M_PI)));
       return far;
     };
     const auto contains = [&](const std::vector<std::vector<double>>& set, const std::vector<double>& x) {
