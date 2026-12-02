@@ -275,11 +275,11 @@ class Redundant : public ::testing::Test {
 
 TEST_F(Redundant, OneJointIsHeldAndItIsAMoveItRedundantJoint) {
   EXPECT_EQ(plugin_.held_joints().size(), 1u);
-  // Its upper arm, which the elbow's circle turns through, rather than an end:
-  // sweeping an end, though that leaves a closed form, can step over a narrow
-  // band of held values whose configurations are inside the ranges.
+  // Its upper arm, which the elbow's circle turns through, rather than an end,
+  // whose sweep can step over a narrow band of held values inside the ranges.
+  // Its first two axes and its last three still meet, a closed form.
   EXPECT_EQ(plugin_.held_joints().front(), 2u);
-  EXPECT_FALSE(plugin_.held_in_closed_form());
+  EXPECT_TRUE(plugin_.held_in_closed_form());
   std::vector<unsigned int> redundant;
   plugin_.getRedundantJoints(redundant);
   EXPECT_EQ(redundant.size(), 1u);

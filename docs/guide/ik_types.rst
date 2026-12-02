@@ -137,8 +137,8 @@ that would settle the speeds, and it has not been run.
        :math:`\Q` modulo a prime
    * - Free joints
      - yes, discretised in its MoveIt plugin
-     - yes, swept in the MoveIt plugin; held at the ends, the six between by
-       their closed form where they admit one
+     - yes, swept in the MoveIt plugin; the six that are not held by a closed
+       form where they admit one, as the iiwa's and the Panda's do
    * - Prismatic joints
      - yes
      - yes, anywhere but the joint a cut removes
@@ -157,6 +157,7 @@ that would settle the speeds, and it has not been run.
 
 Times per pose, measured here: about 10 µs for a spherical wrist and 15 µs for
 the Universal Robots shape in closed form, about 0.1 ms by elimination for an
-arm of no special shape, and 15 µs for the Franka Panda with its last joint
-held, split at its shoulder. IKFast's closed forms, where
+arm of no special shape, about 20 µs for the Franka Panda with its last joint
+held, split at its shoulder, and 12 µs for an arm of the iiwa's shape with its
+upper arm held. Through MoveIt, the iiwa takes 17 µs at the median. IKFast's closed forms, where
 it finds one, are reported to take microseconds.

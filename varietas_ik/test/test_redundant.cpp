@@ -100,8 +100,10 @@ TEST(Redundant, TheFrankaPandaWithItsLastJointHeld) { holds_and_solves(varietas_
 
 // Held at an end, an arm's other six keep their shape and take a closed form
 // where they admit one: the Panda's and the iiwa's shoulders where the last
-// joint is held, the iiwa's wrist where the first is. Held between, or with no
-// closed form for the six, the elimination.
+// joint is held, the iiwa's wrist where the first is; held at its upper arm,
+// its first two axes and its last three still meet, and the six take the
+// closed form for a shoulder pair and a wrist. With no closed form for the
+// six, the elimination.
 TEST(Redundant, HeldAtAnEndTheSixBetweenTakeAClosedForm) {
   const auto route = [](const varietas::chain<varietas::rational>& robot, std::size_t free_joint) {
     std::string why;
@@ -112,7 +114,8 @@ TEST(Redundant, HeldAtAnEndTheSixBetweenTakeAClosedForm) {
   EXPECT_TRUE(route(varietas_test::panda(), 6));
   EXPECT_TRUE(route(varietas_test::iiwa_shaped_seven(), 6));
   EXPECT_TRUE(route(varietas_test::iiwa_shaped_seven(), 0));
-  EXPECT_FALSE(route(varietas_test::iiwa_shaped_seven(), 2));
+  // Held between, the iiwa's upper arm leaves its shoulder pair and its wrist.
+  EXPECT_TRUE(route(varietas_test::iiwa_shaped_seven(), 2));
   EXPECT_FALSE(route(varietas_test::general_seven(), 0));
   holds_and_solves(varietas_test::iiwa_shaped_seven(), 6);
   holds_and_solves(varietas_test::iiwa_shaped_seven(), 0);

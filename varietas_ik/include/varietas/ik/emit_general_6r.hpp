@@ -94,6 +94,9 @@ inline std::string held_statements(const six_r_kernel::held_arm& h, const std::s
   for (int c = 0; c < h.base.cut_count; ++c) {
     out << "    " << name << ".varies[" << c << "] = " << (h.varies[c] ? "true" : "false") << ";\n";
   }
+  if (h.pieper) {
+    out << "    " << name << ".pieper = true;\n";
+  }
   out << data_statements(h.base, name + ".base");
   return out.str();
 }

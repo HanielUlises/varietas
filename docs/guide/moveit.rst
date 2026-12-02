@@ -105,8 +105,10 @@ Against the default solver
 ``compare_with_kdl``, built with the package's tests, loads this plugin and
 MoveIt's KDL plugin for the same group and asks both for the same 2000
 reachable poses from the same random seeds, KDL with a timeout of 50 ms, on
-the industrial arm, which the plugin splits at its wrist, and on the arm of the
-Universal Robots shape, which it solves by elimination.
+the industrial arm, which the plugin splits at its wrist, on the arm of the
+Universal Robots shape, which it solves in closed form, and on the KUKA iiwa,
+whose third joint it holds and sweeps, solving the other six in closed form
+for a shoulder pair and a wrist at each held value.
 
 .. list-table::
    :header-rows: 1
@@ -139,17 +141,19 @@ Universal Robots shape, which it solves by elimination.
      - :math:`1.0\times10^{-5}` m
    * - KUKA iiwa, varietas
      - 100.0%
-     - 290 µs
-     - 7726 µs
-     - :math:`8.9\times10^{-12}` m
+     - 16.6 µs
+     - 1637 µs
+     - :math:`9.0\times10^{-12}` m
    * - KUKA iiwa, KDL
-     - 99.9%
-     - 337 µs
-     - 13 990 µs
+     - 99.8%
+     - 333 µs
+     - 14 532 µs
      - :math:`9.9\times10^{-6}` m
 
 KDL iterates from the seed and stops at the first configuration it converges
 to, or at the timeout, which is where its 99th centile sits. The plugin
 evaluates a solution worked out when it was loaded, so it costs about the same
 whatever the seed, and it returns all eight configurations where KDL returns
-one.
+one. On the iiwa its 99th centile is the sweep: where no configuration at the
+seed's held value is inside the joints' ranges, it tries held values further
+out until one is.

@@ -22,6 +22,18 @@ Unreleased
   elimination. The MoveIt plugin logs the route, and keeps holding the iiwa's
   third joint by default, since sweeping an end can step over a narrow band of
   held values inside the ranges.
+* ``six_r_kernel::solve_pieper``, a closed form for six joints whose first two
+  axes meet and whose last three meet, the third through neither point: the
+  shoulder-to-wrist distance gives the third, by Paden and Kahan's third
+  subproblem, the direction the first two, and the wrist is a rotation. A
+  ``held_arm`` whose six have that shape at two random held values, checked
+  exactly, is solved by it, ``held_arm::pieper``, and emitted headers carry
+  it. The iiwa with its upper arm held, the default free joint, takes 12 µs a
+  pose rather than about 100, and through MoveIt 17 µs at the median rather
+  than 290.
+* The wrist route's configurations are taken through Newton's steps, as the
+  other routes' are: one in 5000 on the Panda was a micrometre off. About
+  4 µs a pose.
 
 .. rubric:: Coinciding roots
 

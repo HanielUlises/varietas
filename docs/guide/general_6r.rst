@@ -310,11 +310,18 @@ them, only move the base or the tool of the six between, whose shape is then
 fixed, and those six take the best route they admit: a spherical wrist, a
 spherical shoulder, or three parallel axes, in closed form. The Panda with its
 last joint held has its first three axes meeting at the shoulder, and a query
-takes about 15 µs rather than the elimination's 130; so does the iiwa held at
-its first or last joint. Held between, as the iiwa's third joint is, the six
-are solved by elimination. ``urdf_codegen --elimination --free J`` writes the
-elimination as a header, whose ``solve`` takes the held values first, whatever
-the held joints; the MoveIt plugin sweeps them (:doc:`moveit`).
+takes about 20 µs rather than the elimination's 130; so does the iiwa held at
+its first or last joint. Held between, the six's shape changes with the held
+values, but where at two random values their first two axes meet at a
+shoulder and their last three at a wrist, as the iiwa's do with its upper arm
+held, they are solved in closed form all the same: the shoulder-to-wrist
+distance fixes the third of them, Paden and Kahan's third subproblem, the
+direction the first two, their second, and the wrist is a rotation, in about
+12 µs a query. Any other six are solved by elimination. ``urdf_codegen
+--elimination --free J`` writes the held solver as a header, whose ``solve``
+takes the held values first; it carries the shoulder-pair closed form but not
+the routes for held ends, which it solves by elimination. The MoveIt plugin
+sweeps the held values (:doc:`moveit`).
 
 What it does not do
 ===================

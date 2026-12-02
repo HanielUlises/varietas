@@ -83,11 +83,13 @@ class six_joint_solver {
     if (route_ == route::parallel) {
       return six_r_kernel::solve_parallel(*parallel_, position, rotation, out, capacity);
     }
-    if (route_ == route::wrist && from_tool_) {
-      return solve_from_tool(position, rotation, out, capacity);
+    if (route_ == route::wrist) {
+      const int n = from_tool_ ? solve_from_tool(position, rotation, out, capacity)
+                               : wrist_->solve(position, rotation, out, capacity);
+      polish(position, rotation, out, n);
+      return n;
     }
-    return route_ == route::wrist ? wrist_->solve(position, rotation, out, capacity)
-                                  : general_->solve(position, rotation, out, capacity);
+    return general_->solve(position, rotation, out, capacity);
   }
 
   // Whether the wrist route splits the arm at its shoulder, taken from the tool.
@@ -169,6 +171,24 @@ class six_joint_solver {
              general_why;
     }
     return std::nullopt;
+  }
+
+  // Newton's steps on each of the wrist route's configurations, as the other
+  // routes take: its arm's solver, by the decoupling or reconstruction, can
+  // leave one a micrometre off near a singular pose. They only ever bring a
+  // configuration nearer.
+  void polish(const double* position, const double* rotation, double* out, int n) const {
+    six_r_kernel::matrix3 r;
+    r << rotation[0], rotation[1], rotation[2], rotation[3], rotation[4], rotation[5], rotation[6],
+        rotation[7], rotation[8];
+    const six_r_kernel::motion target{r, six_r_kernel::vector3(position[0], position[1], position[2])};
+    const double tolerance = six_r_kernel::options{}.position_tolerance * six_r_kernel::reach(arm_);
+    for (int k = 0; k < n; ++k) {
+      six_r_kernel::refine(arm_, target, six_r_kernel::options{}, tolerance, out + 6 * k, 8);
+      for (int i = 0; i < 6; ++i) {
+        out[6 * k + i] = six_r_kernel::wrap(out[6 * k + i]);
+      }
+    }
   }
 
   // The reversed arm at the inverse pose; its configurations in reverse order.
