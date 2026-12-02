@@ -1110,6 +1110,384 @@ inline int solve_held(const held_arm& h, const double* free_values, const double
   return written;
 }
 
+// --- IK types -----------------------------------------------------------
+//
+// IKFast's other kinds of target, a position with a direction, a ray, a cone
+// about a world axis, and so on, constrain fewer than six coordinates of the
+// tool's pose. varietas/ik/ik_types.hpp turns each into a full pose of the arm
+// with virtual joints appended at its tool, which absorb exactly the freedom
+// the target leaves; the conversions from a target to that pose are here, so
+// that a generated header has them too. Rotation3D and Direction3D, where
+// three virtual slides would leave every cut degenerate, are solved by the
+// closed forms below instead.
+
+// A rotation taking the unit vector a to the unit vector b: the shortest, or
+// for b = -a, a half turn about an axis perpendicular to a.
+inline matrix3 rotation_taking(const vector3& a, const vector3& b) {
+  const vector3 v = a.cross(b);
+  const double c = a.dot(b);
+  if (v.norm() < 1e-12) {
+    if (c > 0.0) {
+      return matrix3::Identity();
+    }
+    vector3 perpendicular = a.cross(vector3::UnitX());
+    if (perpendicular.norm() < 1e-6) {
+      perpendicular = a.cross(vector3::UnitY());
+    }
+    return rotation_about(perpendicular.normalized(), -1.0, 0.0);
+  }
+  const double s = v.norm();
+  return rotation_about(v / s, c, s);
+}
+
+// A rotation whose columns are x -> first, z -> normal: for a direction in the
+// plane perpendicular to a world axis, with the tilt that would leave the
+// plane about the third column.
+inline matrix3 frame_with(const vector3& first, const vector3& normal) {
+  matrix3 r;
+  const vector3 x = first.normalized();
+  const vector3 z = (normal - normal.dot(x) * x).normalized();
+  r.col(0) = x;
+  r.col(1) = z.cross(x);
+  r.col(2) = z;
+  return r;
+}
+
+// Paden and Kahan's second subproblem: the angles (u, v) with
+// Rot(a, u) Rot(b, v) p = t, for unit axes a and b through one point that are
+// not parallel. Up to two solutions, written to `out` as pairs; returns how
+// many.
+inline int two_turns(const vector3& a, const vector3& b, const vector3& p, const vector3& t,
+                     double* out) {
+  const double c12 = a.dot(b);
+  const double denominator = c12 * c12 - 1.0;
+  if (std::abs(denominator) < 1e-12) {
+    return 0;
+  }
+  const double alpha = (c12 * b.dot(p) - a.dot(t)) / denominator;
+  const double beta = (c12 * a.dot(t) - b.dot(p)) / denominator;
+  const vector3 n = a.cross(b);
+  double gamma2 = (p.dot(p) - alpha * alpha - beta * beta - 2.0 * alpha * beta * c12) / n.dot(n);
+  if (gamma2 < -1e-10 * (1.0 + p.dot(p))) {
+    return 0;
+  }
+  gamma2 = std::max(gamma2, 0.0);
+  const auto turn_between = [](const vector3& w, const vector3& from, const vector3& to) {
+    const vector3 f = from - w * w.dot(from);
+    const vector3 g = to - w * w.dot(to);
+    return std::atan2(w.dot(f.cross(g)), f.dot(g));
+  };
+  int found = 0;
+  for (const double sign : {1.0, -1.0}) {
+    const vector3 z = alpha * a + beta * b + sign * std::sqrt(gamma2) * n;
+    out[2 * found] = turn_between(a, z, t);
+    out[2 * found + 1] = turn_between(b, p, z);
+    ++found;
+    if (gamma2 == 0.0) {
+      break;
+    }
+  }
+  return found;
+}
+
+// An arm whose orientation is all that is asked: the rotations of its joints'
+// placements, its revolute axes, and the tool's rotation, for Rotation3D on
+// three joints and Direction3D on two. Prismatic joints, which do not turn the
+// tool, are not part of it.
+struct rotation_arm {
+  int joints = 3;
+  std::array<std::array<double, 9>, 3> placement{};
+  std::array<std::array<double, 3>, 3> axis{};
+  std::array<double, 9> tool{};
+};
+
+// Rotation3D: every (q1, q2, q3) with O1 R1 O2 R2 O3 R3 Tool = R. Two at most.
+inline int solve_rotation(const rotation_arm& a, const double* rotation, double* out, int capacity) {
+  matrix3 target;
+  target << rotation[0], rotation[1], rotation[2], rotation[3], rotation[4], rotation[5],
+      rotation[6], rotation[7], rotation[8];
+  const matrix3 o1 = to_matrix(a.placement[0]), o2 = to_matrix(a.placement[1]),
+                o3 = to_matrix(a.placement[2]), tool = to_matrix(a.tool);
+  const vector3 a1 = to_vector(a.axis[0]), a2 = to_vector(a.axis[1]), a3 = to_vector(a.axis[2]);
+  // M = O1^T R Tool^T = R1 O2 R2 O3 R3, and M a3 = Rot(a1, q1) Rot(O2 a2, q2) O2 O3 a3.
+  const matrix3 m = o1.transpose() * target * tool.transpose();
+  double pairs[4];
+  const int found = two_turns(a1, o2 * a2, o2 * o3 * a3, m * a3, pairs);
+  int written = 0;
+  for (int k = 0; k < found && written < capacity; ++k) {
+    const double q1 = pairs[2 * k], q2 = pairs[2 * k + 1];
+    const matrix3 rest = (rotation_about(a1, std::cos(q1), std::sin(q1)) * o2 *
+                          rotation_about(a2, std::cos(q2), std::sin(q2)) * o3)
+                             .transpose() *
+                         m;
+    // rest = R3 about a3: its angle from the antisymmetric part and the trace.
+    const vector3 vee(rest(2, 1) - rest(1, 2), rest(0, 2) - rest(2, 0), rest(1, 0) - rest(0, 1));
+    const double q3 = std::atan2(0.5 * a3.dot(vee), 0.5 * (rest.trace() - 1.0));
+    // The rest must be a turn about a3 at all; a wrist that cannot reach the
+    // orientation leaves something else.
+    if ((rest - rotation_about(a3, std::cos(q3), std::sin(q3))).norm() > 1e-8) {
+      continue;
+    }
+    out[3 * written] = wrap(q1);
+    out[3 * written + 1] = wrap(q2);
+    out[3 * written + 2] = wrap(q3);
+    ++written;
+  }
+  return written;
+}
+
+// Direction3D: every (q1, q2) with O1 R1 O2 R2 Tool d = target, for the
+// tool's local direction d. Two at most.
+inline int solve_direction(const rotation_arm& a, const double* local, const double* direction,
+                           double* out, int capacity) {
+  const matrix3 o1 = to_matrix(a.placement[0]), o2 = to_matrix(a.placement[1]),
+                tool = to_matrix(a.tool);
+  const vector3 a1 = to_vector(a.axis[0]), a2 = to_vector(a.axis[1]);
+  const vector3 d(local[0], local[1], local[2]);
+  const vector3 t(direction[0], direction[1], direction[2]);
+  double pairs[4];
+  const int found = two_turns(a1, o2 * a2, o2 * tool * d.normalized(), o1.transpose() * t.normalized(), pairs);
+  int written = 0;
+  for (int k = 0; k < found && written < capacity; ++k, ++written) {
+    out[2 * written] = wrap(pairs[2 * k]);
+    out[2 * written + 1] = wrap(pairs[2 * k + 1]);
+  }
+  return written;
+}
+
+// The kinds of target, in the order of varietas::ik::ik_type.
+enum class ik_kind : int {
+  transform6d,
+  rotation3d,
+  translation3d,
+  direction3d,
+  ray4d,
+  lookat3d,
+  translation_direction5d,
+  translation_xy2d,
+  translation_xy_orientation3d,
+  translation_local_global6d,
+  translation_x_axis_angle4d,
+  translation_y_axis_angle4d,
+  translation_z_axis_angle4d,
+  translation_x_axis_angle_z_norm4d,
+  translation_y_axis_angle_x_norm4d,
+  translation_z_axis_angle_y_norm4d,
+};
+
+// A target; which fields are read depends on the kind (varietas/ik/ik_types.hpp).
+struct ik_target {
+  std::array<double, 3> position{};
+  std::array<double, 9> rotation{1, 0, 0, 0, 1, 0, 0, 0, 1};
+  std::array<double, 3> direction{0, 0, 1};
+  double angle = 0.0;
+  std::array<double, 3> local_point{};
+};
+
+// The arm itself, without virtual joints, for checking a configuration
+// against a target as its kind states it.
+struct real_arm {
+  int joints = 6;
+  std::array<std::array<double, 9>, max_joints> rotation{};
+  std::array<std::array<double, 3>, max_joints> translation{};
+  std::array<std::array<double, 3>, max_joints> axis{};
+  std::array<bool, max_joints> prismatic{};
+  std::array<double, 9> tool_rotation{};
+  std::array<double, 3> tool_translation{};
+};
+
+inline motion forward(const real_arm& a, const double* q) {
+  motion m;
+  for (int i = 0; i < a.joints; ++i) {
+    const vector3 axis = to_vector(a.axis[i]);
+    m = m * motion{to_matrix(a.rotation[i]), to_vector(a.translation[i])} *
+        (a.prismatic[i] ? motion{matrix3::Identity(), q[i] * axis}
+                        : motion{rotation_about(axis, std::cos(q[i]), std::sin(q[i])), vector3::Zero()});
+  }
+  return m * motion{to_matrix(a.tool_rotation), to_vector(a.tool_translation)};
+}
+
+// A solver for one kind of target: the arm padded with virtual joints and
+// solved as six joints or with some held, or in closed form.
+struct typed_solver {
+  ik_kind kind = ik_kind::transform6d;
+  real_arm real;
+  std::array<double, 3> direction{0, 0, 1};  // the tool's, in its frame
+  // 0: the padded arm has six joints, solved by `six`; 1: it has more, some
+  // held, solved by `held`; 2: closed form, by `rotation`.
+  int route = 0;
+  data six;
+  held_arm held;
+  rotation_arm rotation;
+  int user_free = 0;  // free joints of the arm itself, held before the virtual ones
+  int padded_joints = 6;
+  int configurations = 16;
+};
+
+// The pose of the padded arm a target asks for, and the held virtual values
+// it adds after the caller's free ones.
+inline motion pose_for(const typed_solver& ts, const ik_target& t, double* held, int& held_count) {
+  const vector3 d = to_vector(ts.direction).normalized();
+  const vector3 target_direction = to_vector(t.direction).normalized();
+  motion pose;
+  pose.t = to_vector(t.position);
+  const auto axis_frame = [](int axis) {
+    matrix3 b = matrix3::Identity();
+    if (axis == 0) {
+      b << 0, 0, 1, 0, 1, 0, -1, 0, 0;
+    } else if (axis == 1) {
+      b << 1, 0, 0, 0, 0, 1, 0, -1, 0;
+    }
+    return b;
+  };
+  const auto turn = [](const vector3& axis, double angle) {
+    return rotation_about(axis, std::cos(angle), std::sin(angle));
+  };
+  switch (ts.kind) {
+    case ik_kind::transform6d:
+      pose.r = to_matrix(t.rotation);
+      break;
+    case ik_kind::translation_direction5d:
+    case ik_kind::ray4d:
+      pose.r = rotation_taking(d, target_direction);
+      break;
+    case ik_kind::translation_local_global6d:
+      for (int i = 0; i < 3; ++i) {
+        held[held_count++] = t.local_point[i];
+      }
+      break;
+    case ik_kind::translation_xy2d:
+      pose.t[2] = 0.0;
+      break;
+    case ik_kind::translation_xy_orientation3d:
+      pose.t[2] = 0.0;
+      pose.r = turn(vector3::UnitZ(), t.angle);
+      break;
+    case ik_kind::translation_x_axis_angle4d:
+      pose.r = axis_frame(0);
+      held[held_count++] = t.angle;
+      break;
+    case ik_kind::translation_y_axis_angle4d:
+      pose.r = axis_frame(1);
+      held[held_count++] = t.angle;
+      break;
+    case ik_kind::translation_z_axis_angle4d:
+      pose.r = axis_frame(2);
+      held[held_count++] = t.angle;
+      break;
+    case ik_kind::translation_x_axis_angle_z_norm4d:
+      pose.r = frame_with(turn(vector3::UnitZ(), t.angle) * vector3::UnitX(), vector3::UnitZ());
+      break;
+    case ik_kind::translation_y_axis_angle_x_norm4d:
+      pose.r = frame_with(turn(vector3::UnitX(), t.angle) * vector3::UnitY(), vector3::UnitX());
+      break;
+    case ik_kind::translation_z_axis_angle_y_norm4d:
+      pose.r = frame_with(turn(vector3::UnitY(), t.angle) * vector3::UnitZ(), vector3::UnitY());
+      break;
+    default:
+      break;  // a position alone, or the point looked at: any orientation
+  }
+  return pose;
+}
+
+// Whether the arm at q strikes the target as its kind states it. Virtual
+// joints can absorb more than the freedom they stand for, two turns about x
+// and y making a half turn about z, and this is what keeps that out.
+inline bool strikes(const typed_solver& ts, const double* q, const ik_target& t) {
+  const motion at = forward(ts.real, q);
+  const vector3 d = at.r * to_vector(ts.direction).normalized();
+  const vector3 want = to_vector(t.direction).normalized();
+  const vector3 p = to_vector(t.position);
+  constexpr double tol = 1e-6;
+  const auto close = [&](const vector3& a, const vector3& b) { return (a - b).cwiseAbs().maxCoeff() <= tol; };
+  const auto turn = [](const vector3& axis, double angle) {
+    return rotation_about(axis, std::cos(angle), std::sin(angle));
+  };
+  const auto planar = [&] { return std::abs(at.t[0] - p[0]) <= tol && std::abs(at.t[1] - p[1]) <= tol; };
+  switch (ts.kind) {
+    case ik_kind::translation_direction5d:
+      return close(at.t, p) && close(d, want);
+    case ik_kind::ray4d: {
+      const vector3 w = at.t - p;
+      return close(d, want) && close(w - w.dot(want) * want, vector3::Zero());
+    }
+    case ik_kind::lookat3d: {
+      const vector3 w = p - at.t;
+      return close(w - w.dot(d) * d, vector3::Zero());
+    }
+    case ik_kind::translation_xy2d:
+      return planar();
+    case ik_kind::translation_xy_orientation3d:
+      return planar() &&
+             std::abs(std::remainder(std::atan2(at.r(1, 0), at.r(0, 0)) - t.angle, 6.28318530717958647692)) <= tol;
+    case ik_kind::translation_x_axis_angle4d:
+      return close(at.t, p) && std::abs(d[0] - std::cos(t.angle)) <= tol;
+    case ik_kind::translation_y_axis_angle4d:
+      return close(at.t, p) && std::abs(d[1] - std::cos(t.angle)) <= tol;
+    case ik_kind::translation_z_axis_angle4d:
+      return close(at.t, p) && std::abs(d[2] - std::cos(t.angle)) <= tol;
+    case ik_kind::translation_x_axis_angle_z_norm4d:
+      return close(at.t, p) && close(d, turn(vector3::UnitZ(), t.angle) * vector3::UnitX());
+    case ik_kind::translation_y_axis_angle_x_norm4d:
+      return close(at.t, p) && close(d, turn(vector3::UnitX(), t.angle) * vector3::UnitY());
+    case ik_kind::translation_z_axis_angle_y_norm4d:
+      return close(at.t, p) && close(d, turn(vector3::UnitY(), t.angle) * vector3::UnitZ());
+    default:
+      return true;  // the padded arm's own check against its pose is the target's
+  }
+}
+
+// Every configuration of the arm, ts.real.joints values each, striking the
+// target, with the arm's free joints, if any, at `free_values`.
+inline int solve_typed(const typed_solver& ts, const ik_target& t, const double* free_values,
+                       double* out, int capacity) {
+  if (ts.route == 2) {
+    return ts.kind == ik_kind::rotation3d
+               ? solve_rotation(ts.rotation, t.rotation.data(), out, capacity)
+               : solve_direction(ts.rotation, ts.direction.data(), t.direction.data(), out, capacity);
+  }
+  std::array<double, max_joints> held{};
+  int held_count = 0;
+  for (int k = 0; k < ts.user_free; ++k) {
+    held[held_count++] = free_values[k];
+  }
+  const motion pose = pose_for(ts, t, held.data(), held_count);
+  double position[3] = {pose.t[0], pose.t[1], pose.t[2]};
+  double rotation[9];
+  for (int a = 0; a < 3; ++a) {
+    for (int b = 0; b < 3; ++b) {
+      rotation[3 * a + b] = pose.r(a, b);
+    }
+  }
+  // Room for more than the padded arm's count: the configurations that differ
+  // only in their virtual joints all come back, and at a special pose the
+  // nudges that settle coinciding roots can bring back more before repeats go.
+  constexpr int room = 64;
+  std::array<double, room * max_joints> all{};
+  const int found = ts.route == 0 ? solve(ts.six, position, rotation, all.data(), room)
+                                  : solve_held(ts.held, held.data(), position, rotation, all.data(), room);
+  const int n = ts.real.joints;
+  int written = 0;
+  for (int c = 0; c < found && written < capacity; ++c) {
+    const double* row = &all[static_cast<std::size_t>(c) * ts.padded_joints];
+    bool repeated = false;
+    for (int seen = 0; seen < written && !repeated; ++seen) {
+      double far = 0.0;
+      for (int i = 0; i < n; ++i) {
+        const double gap = out[seen * n + i] - row[i];
+        far = std::max(far, std::abs(ts.real.prismatic[i] ? gap : wrap(gap)));
+      }
+      repeated = far < 1e-7;
+    }
+    if (repeated || !strikes(ts, row, t)) {
+      continue;
+    }
+    std::copy(row, row + n, out + written * n);
+    ++written;
+  }
+  return written;
+}
+
 }  // namespace six_r_kernel
 }  // namespace ik
 }  // namespace varietas

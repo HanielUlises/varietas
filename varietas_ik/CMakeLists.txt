@@ -87,6 +87,11 @@ if(BUILD_TESTING)
   target_link_libraries(test_general_6r ${PROJECT_NAME})
   target_include_directories(test_general_6r PRIVATE test)
 
+  # IKFast's kinds of target, every one.
+  ament_add_gtest(test_ik_types test/test_ik_types.cpp TIMEOUT 900)
+  target_link_libraries(test_ik_types ${PROJECT_NAME})
+  target_include_directories(test_ik_types PRIVATE test)
+
   # Prismatic joints in the elimination.
   ament_add_gtest(test_prismatic test/test_prismatic.cpp TIMEOUT 600)
   target_link_libraries(test_prismatic ${PROJECT_NAME})

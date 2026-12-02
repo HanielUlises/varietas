@@ -5,6 +5,23 @@ Changelog
 Unreleased
 ==========
 
+.. rubric:: IKFast's kinds of target
+
+* ``ik_solver`` (``varietas/ik/ik_types.hpp``) solves all sixteen of IKFast's
+  kinds: Transform6D, Rotation3D, Translation3D, Direction3D, Ray4D, Lookat3D,
+  TranslationDirection5D, TranslationXY2D, TranslationXYOrientation3D,
+  TranslationLocalGlobal6D, TranslationX/Y/ZAxisAngle4D and the three
+  AxisAngleNorm4D kinds. Each pads the arm with virtual joints at its tool that
+  absorb the freedom the target leaves, a held one where the target has a
+  number of its own, and solves the padded arm by elimination; every answer is
+  checked against the target by the arm's own forward kinematics, since two
+  virtual turns can make a half turn the target did not ask for. Rotation3D and
+  Direction3D, which three virtual slides would leave degenerate, are solved in
+  closed form. On random configurations of arms of each kind, a SCARA for the
+  norm kinds, the configuration comes back every time.
+* ``emit_ik`` writes any of them as a header, the conversions and the checks
+  being in the kernel.
+
 .. rubric:: Prismatic joints
 
 * The elimination takes prismatic joints, anywhere but the joint a cut
