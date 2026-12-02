@@ -97,6 +97,11 @@ if(BUILD_TESTING)
   target_link_libraries(test_ik_types ${PROJECT_NAME})
   target_include_directories(test_ik_types PRIVATE test)
 
+  # The same kinds on a grid of quarter turns, singular configurations among them.
+  ament_add_gtest(test_ik_types_grid test/test_ik_types_grid.cpp TIMEOUT 900)
+  target_link_libraries(test_ik_types_grid ${PROJECT_NAME})
+  target_include_directories(test_ik_types_grid PRIVATE test)
+
   # Prismatic joints in the elimination.
   ament_add_gtest(test_prismatic test/test_prismatic.cpp TIMEOUT 600)
   target_link_libraries(test_prismatic ${PROJECT_NAME})
