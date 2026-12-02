@@ -2,7 +2,7 @@
 Status
 ======
 
-Version 0.2.0. What follows is what the library does, what it costs, and what it
+Version 0.3.0. What follows is what the library does, what it costs, and what it
 refuses, the last being the largest part, and deliberately.
 
 .. list-table::

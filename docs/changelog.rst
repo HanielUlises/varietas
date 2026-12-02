@@ -2,8 +2,16 @@
 Changelog
 =========
 
-Unreleased
-==========
+0.3.0
+=====
+
+Six joints of any shape. An arm with no wrist centre, an arm of the Universal
+Robots shape or one of no special shape, is solved at a full pose in a tenth
+of a millisecond with every configuration, by an elimination worked out once
+for the arm, in process, as a header that needs only Eigen, and in MoveIt.
+The fixed-pose path solves six joints exactly, in seconds, by bases over
+:math:`\Q` lifted from F4 over :math:`\F_p`. Built and tested on Jazzy as well
+as Humble.
 
 .. rubric:: Continuous integration
 

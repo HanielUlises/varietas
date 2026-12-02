@@ -80,7 +80,7 @@ violated.
 
 .. warning::
 
-   varietas is at version 0.2.0 and its reach is deliberately narrow. The
+   varietas is at version 0.3.0 and its reach is deliberately narrow. The
    parametric path solves **tool positions of up to three joints**, and full
    poses of **any arm of six revolute joints**: split at the wrist where its
    last three axes meet, which is most industrial arms, and by elimination
