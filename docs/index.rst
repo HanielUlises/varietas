@@ -81,12 +81,13 @@ violated.
 .. warning::
 
    varietas is at version 0.2.0 and its reach is deliberately narrow. The
-   parametric path solves **tool positions of up to three joints**, and
-   **full poses of six-joint arms whose last three axes meet**, which is most
-   industrial arms. The fixed-pose path stops being interactive at **five
-   joints**. A seven-axis
-   manipulator is not a target this library can serve today; see
-   :doc:`status` for exactly why and :doc:`roadmap` for what would change it.
+   parametric path solves **tool positions of up to three joints**, and full
+   poses of **any arm of six revolute joints**: split at the wrist where its
+   last three axes meet, which is most industrial arms, and by elimination
+   otherwise. The fixed-pose path solves one pose exactly, in seconds at six
+   joints. A seven-axis manipulator is not a target this library can serve
+   today; see :doc:`status` for exactly why and :doc:`roadmap` for what would
+   change it.
 
 .. toctree::
    :maxdepth: 2

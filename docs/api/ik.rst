@@ -110,6 +110,71 @@ Six joints with a spherical wrist
    eight configurations as joint angles, the wrist split by the subproblems of
    Paden and Kahan.
 
+Six joints by elimination
+=========================
+
+``varietas/ik/general_6r.hpp``, ``varietas/ik/general_6r_kernel.hpp``,
+``varietas/ik/general_6r_solver.hpp``, ``varietas/ik/emit_general_6r.hpp`` and
+``varietas/ik/six_joint_solver.hpp``. See :doc:`../guide/general_6r`.
+
+.. cpp:function:: general_6r_formulation formulate_general_6r(const chain<rational>& robot, \
+                                                              const general_6r_options& options = {})
+
+   Decides, for an arm of six revolute joints, how many configurations it has
+   at a general pose, by one F4 image of its saturated pose ideal modulo a
+   prime, and which of the 36 cuts of its loop find them all, by the degree of
+   :math:`\det\Sigma(x)` at two random poses; and computes the arm's side of
+   each such cut over :math:`\Q`. Refuses with ``wrong_joints``,
+   ``not_finitely_many`` or ``every_arrangement_degenerate``.
+
+.. cpp:struct:: general_6r_formulation
+
+   ``status``, ``configurations``, the folded ``arm``, and for each complete
+   cut, fewest roots first, its ``admissible`` arrangement, its ``roots``
+   beyond the factors :math:`1+x^2`, and its left tensor ``lhs``. ``exact(k)``
+   is whether cut ``k`` has as many roots as there are configurations.
+
+.. cpp:class:: general_6r_solver
+
+   The arm solved by elimination in process. ``build(robot, &why, options)``
+   formulates it and chooses up to three cuts by trying every complete cut on
+   random poses; ``solve(position, rotation, out, capacity)`` writes every
+   configuration at a pose, six angles each, a tenth of a millisecond a pose.
+   ``data()`` is what a query runs on, and ``trials()`` how each cut did.
+
+.. cpp:function:: int six_r_kernel::solve(const six_r_kernel::data& d, const double* position, \
+                                          const double* rotation, double* out, int capacity, \
+                                          const six_r_kernel::options& opt = {}, \
+                                          double* unrefined = nullptr, \
+                                          six_r_kernel::report* report = nullptr)
+
+   The query itself, with Eigen alone. ``report`` says which cuts and charts
+   were tried, how many real roots there were and how many were rejected, and
+   whether the pose was solved by way of a nearby one.
+
+.. cpp:function:: bool six_r_kernel::refine_from(const six_r_kernel::data& d, const double* position, \
+                                                 const double* rotation, const double* seed, \
+                                                 double* out, const six_r_kernel::options& opt = {})
+
+   Levenberg and Marquardt's steps from a caller's configuration to the pose,
+   for a pose the elimination finds nothing at.
+
+.. cpp:function:: std::string emit_general_6r(const general_6r_solver& solver, \
+                                              codegen::emit_options options)
+
+   A header that solves the arm with Eigen alone: the kernel's own text,
+   include guard and all, and a struct with ``solve``, ``solve_within_limits``,
+   ``fit``, the joints' ranges and ``max_configurations``. It returns exactly
+   what the solver in process returns.
+
+.. cpp:class:: six_joint_solver
+
+   Any arm of six revolute joints by the best route it admits:
+   ``build(robot, &why)`` splits it at its wrist centre where it has one and
+   elimination otherwise, ``kind()`` and ``description()`` say which,
+   ``solve`` returns every configuration at a pose and ``refine_from`` offers
+   damped steps from a seed. The MoveIt plugin is built on it.
+
 Reconstructed inverse kinematics
 ================================
 

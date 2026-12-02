@@ -11,5 +11,6 @@ User guide
    generated_headers
    decoupling
    spherical_wrist
+   general_6r
    moveit
    pose_ik

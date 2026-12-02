@@ -2,7 +2,7 @@
 //
 // Usage: urdf_codegen <file.urdf> <output.hpp> [--tip L] [--root L]
 //                     [--coords xy|xz|yz|xyz] [--name N] [--namespace NS]
-//                     [--matrices-only] [--reconstruct] [--wrist]
+//                     [--matrices-only] [--reconstruct] [--wrist] [--elimination]
 //
 // This is the whole pipeline as a command. The URDF is read and made exact,
 // the chain is posed with the target adjoined to the coefficient field, one
@@ -28,6 +28,12 @@
 // the arm's three joints place the wrist centre, solved by the decoupling
 // where it applies and by reconstruction where it does not, and the wrist's
 // three supply the rotation in closed form.
+//
+// --elimination is for any six revolute joints, the arms --wrist refuses among
+// them: an arm of the Universal Robots shape, or one of no special shape. The
+// header solves the full pose by the elimination of Raghavan and Roth, with
+// the arm's side of the cuts of its loop computed here exactly over Q, and
+// carries its own kernel, so it needs Eigen and nothing else.
 
 #include <array>
 #include <cstddef>
@@ -41,6 +47,8 @@
 #include "varietas/codegen/emit.hpp"
 #include "varietas/ik/decoupled_ik.hpp"
 #include "varietas/ik/emit_decoupled.hpp"
+#include "varietas/ik/emit_general_6r.hpp"
+#include "varietas/ik/general_6r_solver.hpp"
 #include "varietas/ik/parametric_ik.hpp"
 #include "varietas/ik/reconstructed_ik.hpp"
 #include "varietas/ik/spherical_wrist.hpp"
@@ -60,6 +68,7 @@ struct options {
   bool decouple = false;
   bool reconstruct = false;
   bool wrist = false;
+  bool elimination = false;
 };
 
 bool parse(int argc, char** argv, options& out) {
@@ -89,6 +98,8 @@ bool parse(int argc, char** argv, options& out) {
       out.reconstruct = true;
     } else if (arg == "--wrist") {
       out.wrist = true;
+    } else if (arg == "--elimination") {
+      out.elimination = true;
     } else if (arg == "--matrices-only") {
       out.runtime = varietas::codegen::runtime_kind::matrices_only;
     } else if (!arg.empty() && arg[0] == '-') {
@@ -257,6 +268,9 @@ int run_wrist(const varietas::chain<varietas::rational>& robot, const options& o
   const auto wrist = varietas::ik::decompose_spherical_wrist(robot);
   if (!wrist.ok()) {
     std::fprintf(stderr, "refused: %s\n", varietas::ik::to_string(wrist.status));
+    if (wrist.status != varietas::ik::wrist_status::wrong_joints) {
+      std::fprintf(stderr, "  --elimination solves six revolute joints without a wrist centre\n");
+    }
     return 1;
   }
   std::printf("wrist centre     (%.6g, %.6g, %.6g) with every joint at zero\n",
@@ -304,6 +318,41 @@ int run_wrist(const varietas::chain<varietas::rational>& robot, const options& o
   return 0;
 }
 
+// Six joints and a full pose, by elimination.
+int run_elimination(const varietas::chain<varietas::rational>& robot, const options& opts) {
+  if (opts.runtime != varietas::codegen::runtime_kind::eigen) {
+    std::fprintf(stderr, "refused: --elimination emits a solver that needs Eigen's eigensolver, "
+                         "so it cannot be combined with --matrices-only\n");
+    return 1;
+  }
+  std::string why;
+  const auto solver = varietas::ik::general_6r_solver::build(robot, &why);
+  if (!solver) {
+    std::fprintf(stderr, "refused: %s\n", why.c_str());
+    return 1;
+  }
+  const auto& f = solver->formulation();
+  std::size_t exact = 0;
+  for (std::size_t k = 0; k < f.admissible.size(); ++k) {
+    exact += f.exact(k) ? 1 : 0;
+  }
+  std::printf("configurations   %zu at a general pose\n", f.configurations);
+  std::printf("cuts             %zu complete of 36, %zu exact; %zu carried\n",
+              f.admissible.size(), exact, solver->cuts().size());
+
+  varietas::codegen::emit_options emit_options;
+  emit_options.name = opts.name;
+  emit_options.name_space = opts.name_space;
+  emit_options.source_note = "Inverse kinematics of " + robot.name() + " for a full pose, from " +
+                             opts.urdf + ", by elimination. Returns joint angles in radians.";
+  if (!write(opts.output, varietas::ik::emit_general_6r(*solver, emit_options))) {
+    return 1;
+  }
+  std::printf("wrote            %s (%s solves position and orientation)\n", opts.output.c_str(),
+              opts.name.c_str());
+  return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -312,7 +361,8 @@ int main(int argc, char** argv) {
     std::fprintf(stderr,
                  "usage: %s <file.urdf> <output.hpp> [--tip L] [--root L]\n"
                  "          [--coords xy|xz|yz|xyz] [--name N] [--namespace NS]\n"
-                 "          [--decouple] [--matrices-only] [--reconstruct] [--wrist]\n",
+                 "          [--decouple] [--matrices-only] [--reconstruct] [--wrist]\n"
+                 "          [--elimination]\n",
                  argv[0]);
     return 2;
   }
@@ -343,6 +393,16 @@ int main(int argc, char** argv) {
   std::printf("model            %s\n", model.getName().c_str());
   std::printf("chain            %s -> %s\n", root.c_str(), tip.c_str());
   std::printf("degrees of freedom %zu\n", dof);
+
+  if (opts.elimination) {
+    if (opts.wrist || opts.decouple || opts.reconstruct || !opts.coords.empty()) {
+      std::fprintf(stderr, "refused: --elimination solves the full pose of six joints its own "
+                           "way, so it takes none of --wrist, --decouple, --reconstruct and "
+                           "--coords\n");
+      return 1;
+    }
+    return run_elimination(robot, opts);
+  }
 
   if (opts.wrist) {
     if (opts.decouple || !opts.coords.empty()) {

@@ -9,6 +9,37 @@ The modular gcd over :math:`\Q(\p)` that used to head this page is done
 (:doc:`api/codegen`), and so is the reconstruction that took over where it
 stopped being enough (:doc:`status`).
 
+Seven joints
+============
+
+**Why.** Redundant arms, the iiwa, the Franka, the Kinova, have a curve of
+configurations at every pose, and the counts refuse them. A planner wants one
+point of the curve at a time, chosen by something it can name: an elbow angle,
+or one joint held.
+
+**What is needed.** One joint, or the angle of the plane through shoulder,
+elbow and wrist, taken as a parameter; for each value of it the other six
+joints are an arm of six revolute joints, and :doc:`guide/general_6r` solves
+that in a tenth of a millisecond. A joint held is a fixed placement, so the
+six-joint arm is an ordinary one and its cuts are judged as any other's; an
+elbow angle is a constraint, and needs either its own elimination or a joint
+it can be traded for. Then the plugin exposes the parameter as MoveIt's
+redundant joint.
+
+Roots that a cut always has
+===========================
+
+**Why.** Some cuts have roots that are no configuration at the same tangents
+at every pose: on a spherical wrist with skewed axes, every complete cut has
+four at each of two. They coincide, so every query takes the fallback for
+coinciding roots, and that arm costs twice what it should
+(:doc:`guide/general_6r`).
+
+**What is needed.** The factor of :math:`\det\Sigma(x)` that does not depend
+on the pose, as the greatest common divisor of the determinants at two poses,
+modulo a prime and then over :math:`\Q`; its roots skipped at run time; and a
+cut with as many other roots as configurations counted as exact.
+
 A certificate for the reconstruction
 ====================================
 
@@ -115,8 +146,10 @@ Not on the roadmap
 **A parametric solver for a full pose.** A general pose is six parameters:
 twelve matrix entries are not independent, and a general point of :math:`\A^{12}`
 is not a rigid motion at all. The parametric path reaches a position, three
-parameters, and a full pose is a different problem rather than a larger one. The fixed-pose path (:doc:`guide/pose_ik`) is what buys orientation
-back, and it reaches six joints.
+parameters, and a full pose is a different problem rather than a larger one.
+The fixed-pose path (:doc:`guide/pose_ik`) buys orientation back exactly, at
+one pose, and the elimination of :doc:`guide/general_6r` does once for the arm
+what that path does at every pose, and answers any pose in doubles.
 
 **Radicals.** varietas cannot take one, and would not want to where it can: the
 pinched torus keeps a :math:`z^2` that records the order of contact the set alone

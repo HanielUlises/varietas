@@ -45,8 +45,10 @@ refuses, the last being the largest part, and deliberately.
      - complete
    * - Joint ranges in generated and runtime solvers
      - complete
+   * - Six joints of any shape by elimination, full pose
+     - complete, every configuration, a tenth of a millisecond a pose
    * - MoveIt kinematics plugin
-     - complete, six joints with a spherical wrist
+     - complete, any six revolute joints
    * - Pose inverse kinematics at a given target
      - complete, to six joints
    * - Modular gcd over :math:`\Q(\p)`

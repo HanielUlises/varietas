@@ -31,7 +31,7 @@ than approximated silently. See :doc:`../theory/exactness`.
    ros2 run varietas_urdf urdf_codegen <file.urdf> <output.hpp> \
        [--tip L] [--root L] [--coords xy|xz|yz|xyz] \
        [--name N] [--namespace NS] [--decouple] [--matrices-only] \
-       [--reconstruct] [--wrist]
+       [--reconstruct] [--wrist] [--elimination]
 
 .. list-table::
    :header-rows: 1
@@ -70,6 +70,13 @@ than approximated silently. See :doc:`../theory/exactness`.
        full pose, position and orientation, returning up to eight
        configurations as joint angles. Takes neither ``--decouple`` nor
        ``--coords``. See :doc:`spherical_wrist`.
+   * - ``--elimination``
+     - Six revolute joints of any shape, an arm of the Universal Robots shape
+       or one with no special structure. Writes a solver for the full pose by
+       elimination, returning every configuration, up to sixteen, as joint
+       angles; the header carries its own kernel and needs only Eigen. Takes
+       none of ``--wrist``, ``--decouple``, ``--reconstruct`` and ``--coords``.
+       See :doc:`general_6r`.
 
 The counts settle most of it before any Gröbner basis is attempted; see
 :doc:`../status` for why :math:`P=N` is the only arrangement that can produce a

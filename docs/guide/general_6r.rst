@@ -1,0 +1,242 @@
+=========================
+Six joints by elimination
+=========================
+
+Most industrial arms have a spherical wrist, and :doc:`spherical_wrist` solves
+them by splitting at the wrist centre. Many arms do not. An arm of the
+Universal Robots shape has three parallel axes and a wrist whose axes are
+offset from one another, and a general arm of six revolute joints has no
+structure at all and up to sixteen configurations at a pose. The fixed-pose
+path (:doc:`pose_ik`) solves any of them exactly, in seconds a pose. This page
+is about solving them in a tenth of a millisecond a pose, with every
+configuration, by doing once for the arm the elimination that path redoes at
+every pose.
+
+The elimination
+===============
+
+The method is Raghavan and Roth's, as Manocha and Canny arranged it. Cut the
+arm's loop :math:`O_1R_1\cdots O_6R_6\,\mathrm{Tool} = T` at one joint
+:math:`k` and move everything but the three joints before it to the other side:
+
+.. math::
+
+   O_{k-3}R_{k-3}\,O_{k-2}R_{k-2}\,O_{k-1}R_{k-1}\,O_k
+   = \mathrm{rest}^{-1}\,R_k^{-1},
+
+where *rest* holds the other two joints and the pose. The turn :math:`R_k`
+fixes the origin of its frame and its axis, so applying both sides to that point
+:math:`p` and that direction :math:`l` removes the :math:`k`-th joint. Of
+:math:`p` and :math:`l` Raghavan and Roth form fourteen quantities:
+
+.. math::
+
+   p,\quad l,\quad p\cdot p,\quad p\cdot l,\quad p\times l,\quad
+   (p\cdot p)\,l - 2(p\cdot l)\,p .
+
+On the left each is of degree at most one in :math:`(\cos, \sin)` of each of
+the three joints, and on the right in those of each of the other two. Eight
+products of the right side's two joints appear, and the six combinations of
+the fourteen equations that annihilate them leave six equations in the left
+side's three joints. One is kept as the unknown, :math:`x = \tan(q/2)`, and the
+other two are expanded into nine monomials of their half-angle tangents.
+Multiplying the six equations by one of those two tangents gives twelve in
+twelve monomials,
+
+.. math::
+
+   \Sigma(x)\,m = 0, \qquad \Sigma(x) = S_0 + S_1 x + S_2 x^2 ,
+
+and :math:`\det\Sigma(x)` vanishes at the kept tangent of every configuration.
+
+**No Denavit–Hartenberg frames.** The argument is written in them, and they
+are not rational in general: the sine of the angle between two skew rational
+axes is a square root. Nothing in it needs them. Rotations preserve dot and
+cross products, and the identity
+:math:`(t\cdot Qw)\,Qu - (t\cdot Qu)\,Qw = t\times Q(u\times w)` brings what a
+translation :math:`t` adds to the last quantity back to degree one, so the bound
+holds in whatever frames the robot description uses. Each quantity is therefore
+determined by its values at three angles of each joint, :math:`0`,
+:math:`\pi/2` and :math:`\pi`, whose cosines and sines are exact in any field,
+and is interpolated from them. The arm's side is computed so, exactly over
+:math:`\Q`, when the solver is built; the pose's side is computed so in doubles
+at every query, from nine evaluations of a two-joint chain.
+
+Choosing where to cut
+=====================
+
+Where the loop is cut decides whether the elimination works. There are 36
+cuts: the joint removed (three choices, with the chain taken either way, which
+is six), the joint kept (three) and the joint the six equations are multiplied
+by (two). On a general arm every one is sound; on the arms people build many
+leave :math:`\det\Sigma` identically zero, among them the textbook cut, at the
+sixth joint keeping the third, on both an arm of the Universal Robots shape
+and one with a spherical wrist. And a cut whose determinant is not identically
+zero can still have roots that are no configuration.
+
+So the cuts are judged for the arm, modulo a prime, at two random poses. The
+number of configurations at a general pose is read off the arm's own
+saturated pose ideal, one F4 image. :math:`\det\Sigma(x)` is stripped of the
+factors :math:`1+x^2` that the substitution introduces and its degree
+compared with that number: a cut is **complete** when the degree is at least
+the number, so that it misses no configuration, and **exact** when it is
+equal, so that every root is one.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 16 14 12 28
+
+   * - Arm
+     - configurations
+     - complete
+     - exact
+     - built in
+   * - general, no special shape
+     - 16
+     - 36
+     - 12
+     - 1.7 s
+   * - Universal Robots shape
+     - 8
+     - 10
+     - 6
+     - 0.6 s
+   * - industrial, spherical wrist
+     - 8
+     - 22
+     - 6
+     - 3.3 s
+   * - spherical wrist, skewed axes
+     - 8
+     - 12
+     - 0
+     - 1.9 s
+
+The last arm has no exact cut. Its best has sixteen roots for eight
+configurations, and the solver discards the eight by the pose they reach. The
+build is nearly all the F4 image.
+
+A query
+=======
+
+``varietas/ik/general_6r_kernel.hpp`` does the run-time half, and includes
+Eigen and nothing of varietas.
+
+**The roots.** Eigen's QZ algorithm takes 425 µs on the 24 × 24 pencil
+:math:`\Sigma(x)` linearises to, and its ordinary eigensolver 85 µs without
+eigenvectors, so the roots come from a companion matrix, which needs the
+leading coefficient inverted. That is singular when a configuration has the
+kept joint at :math:`\pi`, so the problem is written in the tangent of the
+angle measured from one of five origins, whichever leaves the leading matrix
+best conditioned, and an origin whose eigenproblem does not converge gives way
+to the next. Each real root's monomials are found from its own 12 × 12 matrix
+by inverse iteration, and from them the other two joints of the left side. The
+right side's two follow from the linear system they were eliminated from, the
+removed joint from the loop, and a few Newton steps on the arm's own forward
+kinematics take each configuration to the pose. A root that does not reach the
+pose within :math:`10^{-8}` is discarded.
+
+**Backup cuts.** Every cut degenerates somewhere: where its right side's eight
+columns are nearly dependent, on a set of poses of codimension one, the six
+combinations are ill determined and :math:`\Sigma` is nearly singular for
+every :math:`x`. On random poses that is a few in ten thousand. So the solver
+carries up to three cuts with different right sides, chosen by running every
+complete cut on 64 random poses, and a query that finds the first badly
+conditioned solves by the next as well.
+
+**Symmetric and singular poses.** At the poses robots are commanded to, a tool
+pointing straight down say, several configurations often share the kept angle,
+and then :math:`\Sigma` has a kernel holding all their monomials and no single
+vector of it is any of them. At a singular pose the configurations form a
+curve. In either case, or when an exact cut rejects a root, the pose is solved
+at a pose a ten-thousandth of a radian away, which is generic where it is not,
+and each configuration carried back by Levenberg and Marquardt's steps; at a
+singular pose they land on the curve, giving points of it. With the elbow of
+an arm of the Universal Robots shape straight and its wrist singular at once,
+which includes its zero configuration, the pose sits at a corner of the
+reachable poses that most nudges leave, and the roots rejected at the pose
+itself are carried there instead.
+
+What it costs
+=============
+
+Each arm at 20 000 poses of random configurations, and 2000 with every joint
+at a multiple of a right angle, many of them singular. The configuration that
+made the pose is returned at every random pose and at every symmetric one that
+is not singular; at every singular one some configuration is returned, and
+every configuration returned reaches its pose within :math:`2\times10^{-8}`.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 22 22 22
+
+   * - Arm
+     - median, random
+     - 99th centile
+     - median, symmetric
+   * - general, no special shape
+     - 89 µs
+     - 123 µs
+     - 90 µs
+   * - Universal Robots shape
+     - 120 µs
+     - 165 µs
+     - 441 µs
+   * - industrial, spherical wrist
+     - 139 µs
+     - 281 µs
+     - 1062 µs
+   * - spherical wrist, skewed axes
+     - 231 µs
+     - 418 µs
+     - 238 µs
+
+The skewed wrist's cuts all have roots that are no configuration, four at
+each of two tangents that do not change with the pose. They coincide, so every
+query takes the fallback, which is what doubles its cost; in practice that arm
+is split at its wrist instead. The symmetric poses of the other two special
+arms are mostly singular, and carrying configurations onto a curve is where
+their time goes.
+
+Using it
+========
+
+In process, :cpp:class:`varietas::ik::six_joint_solver` chooses the route: the
+wrist split where the arm has a wrist centre, elimination otherwise.
+:cpp:class:`varietas::ik::general_6r_solver` is elimination alone.
+
+.. code-block:: cpp
+
+   #include "varietas/ik/six_joint_solver.hpp"
+
+   std::string why;
+   auto solver = varietas::ik::six_joint_solver::build(exact_chain, &why);
+   double out[16 * 6];
+   const int found = solver->solve(position, rotation_row_major, out, 16);
+
+As a header, ``urdf_codegen --elimination`` (:doc:`tools`) writes one from a
+URDF, or :cpp:func:`varietas::ik::emit_general_6r` from a solver. The header
+carries the kernel's own text, include guard and all, so it needs Eigen alone,
+two of them share one copy, and it returns exactly what the solver in process
+returns, to the last bit, which the tests check.
+
+.. code-block:: sh
+
+   ros2 run varietas_urdf urdf_codegen ur_style_6r.urdf ur_ik.hpp --name ur_ik --elimination
+
+In MoveIt, the plugin (:doc:`moveit`) takes this route by itself for an arm
+without a wrist centre.
+
+What it does not do
+===================
+
+The count of configurations and the soundness of the cuts are decided modulo
+a prime at random poses, and are right with high probability rather than
+certainly, as the lifted bases are (:doc:`../status`).
+
+A singular pose has a curve of configurations, and what is returned are
+points of it, not the curve.
+
+Seven joints are not solved this way yet. The route is to fix one joint, or an
+elbow angle, as a parameter and solve the other six for each value of it,
+which this makes cheap enough to do; see :doc:`../roadmap`.

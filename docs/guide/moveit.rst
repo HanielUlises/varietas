@@ -3,10 +3,11 @@ MoveIt kinematics plugin
 ========================
 
 ``varietas_moveit`` is a kinematics plugin for MoveIt. For a planning group
-that is a six-joint arm whose last three axes meet, which is most industrial
-arms, it replaces the default solver with one that returns every configuration
-reaching the pose. Nothing is generated or compiled for the robot. The plugin
-reads the URDF MoveIt already holds when it is loaded.
+that is an arm of six revolute joints, whether its last three axes meet, as on
+most industrial arms, or not, as on an arm of the Universal Robots shape, it
+replaces the default solver with one that returns every configuration reaching
+the pose. Nothing is generated or compiled for the robot. The plugin reads the
+URDF MoveIt already holds when it is loaded.
 
 Using it
 ========
@@ -26,17 +27,20 @@ ignored, since the plugin does not search.
 What happens when it loads
 ==========================
 
-The chain between the group's base and tip is recovered exactly from the URDF,
+The chain between the group's base and tip is recovered exactly from the URDF
+and solved by the best route it admits. An arm whose last three axes meet is
 split at its wrist centre (:doc:`spherical_wrist`), and the arm that places the
 centre is solved, by the decoupling where its base sweeps a plane and by
-reconstruction where it does not. On the industrial arm in
-``varietas_urdf/test/data`` this takes about a second and a half and happens
-once. The joint ranges come from MoveIt rather than the URDF, so ranges set in
+reconstruction where it does not. Any other arm is solved by elimination
+(:doc:`general_6r`), which judges the cuts of its loop. On the arms in
+``varietas_urdf/test/data`` this takes about a second and a half for the
+industrial one and two thirds of a second for the one of the Universal Robots
+shape, and happens once. The log says which route was taken and why. The joint
+ranges come from MoveIt rather than the URDF, so ranges set in
 ``joint_limits.yaml`` are respected.
 
-A group the decomposition does not apply to is refused at load time, with the
-reason in the log, for example that the arm has seven joints or that its wrist
-axes do not meet.
+A group that is not six revolute joints is refused at load time, with the
+reason in the log; seven joints, for instance, are not solved yet.
 
 What a query does
 =================
@@ -55,35 +59,53 @@ solution callback, so that a configuration rejected for a collision gives way
 to the next rather than ending the search. Consistency limits are applied the
 same way. A pose with no configuration inside the ranges is reported at once.
 
+At a singular pose, where the configurations form a curve, what is returned
+are points of the curve. Where a solver finds nothing at a pose, the plugin
+also tries damped Newton steps from the seed, which reach a configuration when
+the seed is near one; on the arms tested no reachable pose has needed them,
+but they cost nothing where they are not needed.
+
 Against the default solver
 ==========================
 
 ``compare_with_kdl``, built with the package's tests, loads this plugin and
-MoveIt's KDL plugin for the same group on the industrial arm and asks both for
-the same 2000 reachable poses from the same random seeds, KDL with a timeout of
-50 ms.
+MoveIt's KDL plugin for the same group and asks both for the same 2000
+reachable poses from the same random seeds, KDL with a timeout of 50 ms, on
+the industrial arm, which the plugin splits at its wrist, and on the arm of the
+Universal Robots shape, which it solves by elimination.
 
 .. list-table::
    :header-rows: 1
-   :widths: 22 18 20 20 20
+   :widths: 30 14 16 20 20
 
    * -
      - solved
      - median
      - 99th centile
      - worst position
-   * - varietas
+   * - industrial, varietas
      - 100.0%
-     - 11.5 µs
-     - 20.5 µs
+     - 10.7 µs
+     - 23.9 µs
      - :math:`1.5\times10^{-14}` m
-   * - KDL
+   * - industrial, KDL
      - 97.8%
-     - 1476 µs
-     - 52 191 µs
+     - 1428 µs
+     - 52 174 µs
+     - :math:`1.0\times10^{-5}` m
+   * - Universal Robots shape, varietas
+     - 100.0%
+     - 153 µs
+     - 265 µs
+     - :math:`1.0\times10^{-11}` m
+   * - Universal Robots shape, KDL
+     - 99.5%
+     - 891 µs
+     - 28 395 µs
      - :math:`1.0\times10^{-5}` m
 
 KDL iterates from the seed and stops at the first configuration it converges
 to, or at the timeout, which is where its 99th centile sits. The plugin
-evaluates a closed solution, so it costs the same whatever the seed, and it can
-return all eight configurations where KDL returns one.
+evaluates a solution worked out when it was loaded, so it costs about the same
+whatever the seed, and it returns all eight configurations where KDL returns
+one.

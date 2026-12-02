@@ -29,7 +29,7 @@ The packages
        configuration beside one iteration
      - ``varietas_urdf``, ``rclcpp``
    * - ``varietas_moveit``
-     - MoveIt kinematics plugin for six-joint arms with a spherical wrist
+     - MoveIt kinematics plugin for arms of six revolute joints
        (:doc:`moveit`)
      - ``varietas_urdf``, ``moveit_core``
 

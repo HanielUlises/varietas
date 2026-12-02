@@ -56,6 +56,38 @@ Unreleased
   held in 32 bits, rather than each copying them, which matters most when
   several images compete for memory.
 
+.. rubric:: Six joints by elimination
+
+* ``formulate_general_6r``, the elimination of Raghavan and Roth for an arm of
+  six revolute joints in the frames of its description, with no
+  Denavit–Hartenberg frames: the arm's side of each of the 36 cuts of its loop
+  interpolated exactly over :math:`\Q` from three angles a joint, the number of
+  configurations read off one F4 image of its pose ideal, and the cuts judged
+  complete or exact by the degree of :math:`\det\Sigma(x)`. Sixteen
+  configurations on a general arm, eight on an arm of the Universal Robots
+  shape and on a spherical wrist; the textbook cut is degenerate on both.
+* ``general_6r_solver``, the arm solved in process, in doubles: a 24 × 24
+  companion matrix in whichever of five charts is best conditioned, inverse
+  iteration for each root's monomials, up to three cuts with different right
+  sides, solving at nudged poses where roots coincide or a cut degenerates,
+  and Levenberg and Marquardt's steps onto the curve at a singular pose. On
+  20 000 random poses of each test arm it returns the configuration that made
+  the pose every time, in a median of 89 to 139 µs; at a rational pose, the
+  real points of the arm's ideal over :math:`\Q`.
+* ``emit_general_6r`` and ``urdf_codegen --elimination``, a header that carries
+  the kernel's own text and needs only Eigen, returning what the solver in
+  process returns to the last bit.
+* ``six_joint_solver``, any six revolute joints by the best route: the wrist
+  split where the arm has a wrist centre, elimination otherwise.
+
+.. rubric:: MoveIt
+
+* The plugin solves any arm of six revolute joints, not only those with a
+  wrist centre. An arm of the Universal Robots shape is solved every time in a
+  median of 153 µs, with all eight configurations, against KDL's 99.5% in
+  891 µs with one. Where a query finds nothing, damped steps from the seed are
+  tried. Its tests run on both arms.
+
 .. rubric:: Inverse kinematics
 
 * ``split_pose_residuals``, the pose equations with the chain split at its

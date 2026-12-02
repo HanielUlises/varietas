@@ -67,6 +67,12 @@ element, in about a second each. A six-joint arm without a spherical wrist is
 no harder here than one with: an arm of the Universal Robots shape takes
 about four seconds and has its eight solutions too.
 
+Seconds a pose is right for one pose, exactly. For an arm that will be asked
+for many, :doc:`general_6r` does once for the arm the elimination this path
+redoes at every pose, and answers a pose in a tenth of a millisecond, in
+doubles, with every configuration; it reads the number of configurations off
+this path's basis, modulo a prime, to decide where to cut.
+
 The pose has to be exact
 ========================
 
