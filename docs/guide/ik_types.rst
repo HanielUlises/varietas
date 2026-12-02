@@ -121,7 +121,8 @@ KUKA KR6 R900 and the ABB IRB 4600 at full pose, and the Franka Panda with
 its last joint free, as IKFast generated it. The arm varietas solves is
 rebuilt from IKFast's own forward kinematics, each joint's axis and a point on
 it, snapped to exact rationals; both are built with ``-O2`` and timed on one
-machine.
+machine. ``tools/vs_ikfast/run.sh``, given the unpacked package's ``src``
+directory, builds and runs it.
 
 .. list-table::
    :header-rows: 1
