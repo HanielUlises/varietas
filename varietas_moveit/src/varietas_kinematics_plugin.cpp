@@ -92,8 +92,17 @@ bool VarietasKinematicsPlugin::initialize(const rclcpp::Node::SharedPtr& node,
     // The joints held, as IKFast's free joints: named by the parameter
     // free_joints, or else the first that works, trying the joints of an arm
     // of seven in the order the turn of the upper arm comes first.
+    // Read from the node directly: MoveIt's lookupParam is on Humble's
+    // KinematicsBase and not on Jazzy's. The same places it looked, in order.
     std::vector<std::string> named;
-    lookupParam(node, "free_joints", named, std::vector<std::string>{});
+    for (const std::string& name :
+         {group_name + ".free_joints", std::string("free_joints"),
+          "robot_description_kinematics." + group_name + ".free_joints"}) {
+      if (node->has_parameter(name)) {
+        node->get_parameter(name, named);
+        break;
+      }
+    }
     std::vector<std::vector<std::size_t>> tries;
     if (!named.empty()) {
       std::vector<std::size_t> chosen;
