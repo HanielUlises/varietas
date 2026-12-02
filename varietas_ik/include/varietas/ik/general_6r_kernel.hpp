@@ -1,0 +1,765 @@
+#ifndef VARIETAS_IK_GENERAL_6R_KERNEL_HPP
+#define VARIETAS_IK_GENERAL_6R_KERNEL_HPP
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <complex>
+#include <cstddef>
+
+#include <Eigen/Core>
+#include <Eigen/Eigenvalues>
+#include <Eigen/Geometry>
+#include <Eigen/LU>
+#include <Eigen/QR>
+#include <Eigen/SVD>
+
+// The run-time half of the elimination in varietas/ik/general_6r.hpp: from
+// the arm's side of a few cuts, computed exactly over Q and held here in
+// doubles, and a pose, every configuration of the arm that reaches it.
+//
+// Nothing here includes the rest of varietas, and nothing may: a generated
+// header carries this arithmetic too, and must compile with Eigen alone. The
+// exact side is the reference, and the tests hold the two together.
+//
+// A query is the right side of a cut at the pose, interpolated from nine
+// evaluations at angles whose cosines and sines are exact in doubles; the six
+// combinations of the fourteen equations that annihilate its nonconstant
+// columns, from a QR factorisation; Sigma(x); and a 24 x 24 companion matrix
+// whose real eigenvalues are the kept joint. The other two joints of the left
+// side are read off the kernel of Sigma at each root, the right side's two
+// from the linear system they were eliminated from, the removed joint from the
+// loop, and a few Newton steps on the arm's own forward kinematics bring each
+// configuration to the pose. A root that is no configuration, which some cuts
+// have, does not reach the pose and is discarded by the same check.
+//
+// Every cut has poses where it degenerates: where the right side's eight
+// columns are nearly dependent, at a set of poses of codimension one, the six
+// combinations are ill determined and Sigma is nearly singular for every x. On
+// random poses of the arms in the tests that is a few in ten thousand. So the
+// arm carries more than one cut, with different joints on the right, and a
+// query that finds the first badly conditioned solves by the next as well,
+// keeping every configuration either finds.
+namespace varietas {
+namespace ik {
+namespace six_r_kernel {
+
+using matrix3 = Eigen::Matrix3d;
+using vector3 = Eigen::Vector3d;
+
+struct motion {
+  matrix3 r = matrix3::Identity();
+  vector3 t = vector3::Zero();
+
+  motion operator*(const motion& o) const { return {r * o.r, r * o.t + t}; }
+  motion inverse() const { return {r.transpose(), -(r.transpose() * t)}; }
+};
+
+// One cut of the loop and its left tensor, lhs[((m * 3 + t) * 3 + a) * 3 + b].
+struct cut {
+  // Whether every root of this cut's determinant is a configuration.
+  bool exact = false;
+  bool reversed = false;
+  int stripped = 5;
+  std::array<int, 3> kept{};  // loop joints: kept, multiplied, other
+  std::array<int, 2> rhs{};   // loop joints, ascending
+  std::array<double, 14 * 27> lhs{};
+};
+
+constexpr int max_cuts = 3;
+
+// The arm, folded, and the cuts to solve it by, in order of preference.
+struct data {
+  std::array<std::array<double, 9>, 6> rotation{};  // joint placements, row-major
+  std::array<std::array<double, 3>, 6> translation{};
+  std::array<std::array<double, 3>, 6> axis{};
+  std::array<double, 9> tool_rotation{};
+  std::array<double, 3> tool_translation{};
+
+  std::array<cut, max_cuts> cuts{};
+  int cut_count = 1;
+};
+
+inline matrix3 to_matrix(const std::array<double, 9>& m) {
+  matrix3 r;
+  r << m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8];
+  return r;
+}
+
+inline vector3 to_vector(const std::array<double, 3>& v) { return {v[0], v[1], v[2]}; }
+
+inline matrix3 rotation_about(const vector3& u, double c, double s) {
+  const double d = 1.0 - c;
+  matrix3 r;
+  r << c + d * u[0] * u[0], d * u[0] * u[1] - s * u[2], d * u[0] * u[2] + s * u[1],
+      d * u[1] * u[0] + s * u[2], c + d * u[1] * u[1], d * u[1] * u[2] - s * u[0],
+      d * u[2] * u[0] - s * u[1], d * u[2] * u[1] + s * u[0], c + d * u[2] * u[2];
+  return r;
+}
+
+// The arm as a loop, the same way round as a cut takes it.
+struct loop {
+  std::array<motion, 6> origin;
+  std::array<vector3, 6> axis;
+  motion tool;
+
+  motion turned(int i, double c, double s) const {
+    return origin[i] * motion{rotation_about(axis[i], c, s), vector3::Zero()};
+  }
+};
+
+inline loop loop_of(const data& d, bool reversed) {
+  std::array<motion, 6> o;
+  std::array<vector3, 6> a;
+  for (int i = 0; i < 6; ++i) {
+    o[i] = {to_matrix(d.rotation[i]), to_vector(d.translation[i])};
+    a[i] = to_vector(d.axis[i]);
+  }
+  const motion tool{to_matrix(d.tool_rotation), to_vector(d.tool_translation)};
+  loop l;
+  if (!reversed) {
+    l.origin = o;
+    l.axis = a;
+    l.tool = tool;
+    return l;
+  }
+  l.origin[0] = tool.inverse();
+  for (int i = 1; i < 6; ++i) {
+    l.origin[i] = o[6 - i].inverse();
+  }
+  for (int i = 0; i < 6; ++i) {
+    l.axis[i] = -a[5 - i];
+  }
+  l.tool = o[0].inverse();
+  return l;
+}
+
+using quantities = Eigen::Matrix<double, 14, 1>;
+
+inline quantities quantities_of(const vector3& p, const vector3& l) {
+  const double pp = p.dot(p);
+  const double pl = p.dot(l);
+  const vector3 c = p.cross(l);
+  const vector3 e = pp * l - 2.0 * pl * p;
+  quantities q;
+  q << p, l, pp, pl, c, e;
+  return q;
+}
+
+// The right side, its two turns in the order the loop meets them after the cut.
+inline quantities rhs_values(const loop& l, int stripped, const motion& pose,
+                             const std::array<std::array<double, 2>, 2>& turns) {
+  motion rest;
+  int used = 0;
+  for (int i = stripped + 1; i < 6; ++i, ++used) {
+    rest = rest * l.turned(i, turns[used][0], turns[used][1]);
+  }
+  rest = rest * l.tool * pose.inverse();
+  for (int i = 0; i + 3 < stripped; ++i, ++used) {
+    rest = rest * l.turned(i, turns[used][0], turns[used][1]);
+  }
+  const motion g = rest.inverse();
+  return quantities_of(g.t, g.r * l.axis[stripped]);
+}
+
+// rhs(m, a * 3 + b), the right side's coefficients on (c, s, 1) of its two
+// joints, ascending; column 8 is the constant.
+using rhs_matrix = Eigen::Matrix<double, 14, 9>;
+
+inline rhs_matrix rhs_tensor(const cut& c, const loop& l, const motion& pose) {
+  static constexpr double grid[3][2] = {{1.0, 0.0}, {0.0, 1.0}, {-1.0, 0.0}};
+  const bool wraps = c.rhs[0] < c.stripped && c.rhs[1] > c.stripped;
+  std::array<std::array<quantities, 3>, 3> v;
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 3; ++j) {
+      const std::array<double, 2> gi{grid[i][0], grid[i][1]};
+      const std::array<double, 2> gj{grid[j][0], grid[j][1]};
+      v[i][j] = wraps ? rhs_values(l, c.stripped, pose, {gj, gi})
+                      : rhs_values(l, c.stripped, pose, {gi, gj});
+    }
+  }
+  // From values at 0, pi/2, pi to coefficients on (c, s, 1).
+  const auto interpolate = [](const quantities& f0, const quantities& f1, const quantities& f2,
+                              std::array<quantities, 3>& out) {
+    const quantities k = 0.5 * (f0 + f2);
+    out[0] = 0.5 * (f0 - f2);
+    out[1] = f1 - k;
+    out[2] = k;
+  };
+  std::array<std::array<quantities, 3>, 3> coefficients;  // [a][j]
+  for (int j = 0; j < 3; ++j) {
+    std::array<quantities, 3> column;
+    interpolate(v[0][j], v[1][j], v[2][j], column);
+    for (int a = 0; a < 3; ++a) {
+      coefficients[a][j] = column[a];
+    }
+  }
+  rhs_matrix out;
+  for (int a = 0; a < 3; ++a) {
+    std::array<quantities, 3> row;
+    interpolate(coefficients[a][0], coefficients[a][1], coefficients[a][2], row);
+    for (int b = 0; b < 3; ++b) {
+      out.col(a * 3 + b) = row[b];
+    }
+  }
+  return out;
+}
+
+inline quantities evaluate_lhs(const cut& c, const std::array<std::array<double, 3>, 3>& u) {
+  quantities out = quantities::Zero();
+  for (int m = 0; m < 14; ++m) {
+    double v = 0.0;
+    for (int a = 0; a < 3; ++a) {
+      for (int b = 0; b < 3; ++b) {
+        for (int e = 0; e < 3; ++e) {
+          v += c.lhs[((m * 3 + a) * 3 + b) * 3 + e] * u[0][a] * u[1][b] * u[2][e];
+        }
+      }
+    }
+    out[m] = v;
+  }
+  return out;
+}
+
+using sigma_matrix = Eigen::Matrix<double, 12, 12>;
+
+// Sigma(x) = s[0] + s[1] x + s[2] x^2 from six rows annihilating the right
+// side's nonconstant columns. Each row is scaled to unit size, which changes
+// neither the roots nor the kernel.
+inline std::array<sigma_matrix, 3> sigma(const cut& c, const rhs_matrix& rhs,
+                                         const Eigen::Matrix<double, 6, 14>& w) {
+  static constexpr double half_angle[3][3] = {{1.0, 0.0, -1.0}, {0.0, 2.0, 0.0}, {1.0, 0.0, 1.0}};
+  std::array<sigma_matrix, 3> s;
+  for (auto& m : s) {
+    m.setZero();
+  }
+  for (int e = 0; e < 6; ++e) {
+    double E[3][3][3];
+    for (int t = 0; t < 3; ++t) {
+      for (int a = 0; a < 3; ++a) {
+        for (int b = 0; b < 3; ++b) {
+          double v = 0.0;
+          for (int m = 0; m < 14; ++m) {
+            double entry = c.lhs[((m * 3 + t) * 3 + a) * 3 + b];
+            if (t == 2 && a == 2 && b == 2) {
+              entry -= rhs(m, 8);
+            }
+            v += w(e, m) * entry;
+          }
+          E[t][a][b] = v;
+        }
+      }
+    }
+    for (int k = 0; k < 3; ++k) {
+      for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+          double v = 0.0;
+          for (int t = 0; t < 3; ++t) {
+            for (int a = 0; a < 3; ++a) {
+              for (int b = 0; b < 3; ++b) {
+                v += E[t][a][b] * half_angle[t][k] * half_angle[a][i] * half_angle[b][j];
+              }
+            }
+          }
+          s[k](e, i * 3 + j) += v;
+          s[k](e + 6, (i + 1) * 3 + j) += v;
+        }
+      }
+    }
+  }
+  for (int r = 0; r < 12; ++r) {
+    const double scale =
+        std::max({s[0].row(r).cwiseAbs().maxCoeff(), s[1].row(r).cwiseAbs().maxCoeff(),
+                  s[2].row(r).cwiseAbs().maxCoeff()});
+    if (scale > 0.0) {
+      for (auto& m : s) {
+        m.row(r) /= scale;
+      }
+    }
+  }
+  return s;
+}
+
+// The pose of the arm, and the geometric Jacobian in the base frame.
+inline motion forward(const data& d, const double* q, Eigen::Matrix<double, 6, 6>* jacobian) {
+  std::array<vector3, 6> origin;
+  std::array<vector3, 6> axis;
+  motion m;
+  for (int i = 0; i < 6; ++i) {
+    m = m * motion{to_matrix(d.rotation[i]), to_vector(d.translation[i])};
+    const vector3 a = to_vector(d.axis[i]);
+    origin[i] = m.t;
+    axis[i] = m.r * a;
+    m = m * motion{rotation_about(a, std::cos(q[i]), std::sin(q[i])), vector3::Zero()};
+  }
+  m = m * motion{to_matrix(d.tool_rotation), to_vector(d.tool_translation)};
+  if (jacobian != nullptr) {
+    for (int i = 0; i < 6; ++i) {
+      jacobian->col(i) << axis[i].cross(m.t - origin[i]), axis[i];
+    }
+  }
+  return m;
+}
+
+// Position error, and orientation error as the rotation vector of a small
+// rotation taking the arm's frame to the target's, both in the base frame.
+inline Eigen::Matrix<double, 6, 1> pose_error(const motion& at, const motion& target) {
+  Eigen::Matrix<double, 6, 1> e;
+  vector3 o = vector3::Zero();
+  for (int k = 0; k < 3; ++k) {
+    o += at.r.col(k).cross(target.r.col(k));
+  }
+  e << target.t - at.t, 0.5 * o;
+  return e;
+}
+
+inline double wrap(double a) {
+  constexpr double pi = 3.14159265358979323846;
+  a = std::remainder(a, 2.0 * pi);
+  return a <= -pi ? a + 2.0 * pi : a;
+}
+
+struct options {
+  int newton_steps = 8;
+  // A configuration is kept when it reaches the pose within these, the
+  // position relative to the arm's reach.
+  double position_tolerance = 1e-8;
+  double orientation_tolerance = 1e-8;
+  // An eigenvalue is taken as real when its imaginary part is at most this,
+  // relative; whether it was is then settled by the pose it reaches.
+  double real_tolerance = 1e-3;
+  // A cut is solved by the next as well when the right side's columns are
+  // nearer dependent than this, relative, or the companion's leading matrix
+  // is worse conditioned than this.
+  double column_tolerance = 1e-3;
+  double leading_tolerance = 1e-7;
+  // Real roots this close, relative, are taken to coincide.
+  double cluster_tolerance = 1e-5;
+  // Whether a pose no cut is clean at is solved at a nearby pose instead, and
+  // how far off, in radians and in reaches.
+  bool perturb = true;
+  double perturbation = 1e-4;
+  // Newton's steps allowed in carrying a configuration back from the nearby
+  // pose. Near a singular pose a configuration there can be the square root
+  // of the nudge away, and the steps only halve the error.
+  int singular_steps = 40;
+};
+
+// What a query did, for tests and for logs.
+struct report {
+  int cuts_tried = 0;
+  // Of the last cut tried: how near dependent its right side's columns were,
+  // relative, the chart used, tan(q0/2), and the conditioning of its leading
+  // matrix, and how many charts were tried before one converged.
+  double columns = 0.0;
+  double tau = 0.0;
+  double rcond = 0.0;
+  int charts_tried = 0;
+  bool converged = false;
+  // Over every cut tried.
+  int real_roots = 0;
+  int rejected = 0;  // real roots that did not reach the pose
+  int repeated = 0;  // configurations found twice
+  // Whether no cut was clean, and the pose was solved by way of a nearby one.
+  bool perturbed = false;
+};
+
+// How far the arm can be from its base, roughly: the sum of its offsets.
+inline double reach(const data& d) {
+  double r = to_vector(d.tool_translation).norm();
+  for (const auto& t : d.translation) {
+    r += to_vector(t).norm();
+  }
+  return std::max(r, 1.0);
+}
+
+// Newton's steps on the arm's own forward kinematics, from q towards the
+// pose, each the minimum-norm least-squares step, so that at a singular pose,
+// where the configurations form a curve, they land on it rather than blow up.
+// There they converge only linearly, which is why the fallback allows more.
+// True if q ends within the tolerances.
+inline bool refine(const data& d, const motion& target, const options& opt, double tol_p,
+                   double* q, int steps) {
+  Eigen::Matrix<double, 6, 6> jac;
+  Eigen::Matrix<double, 6, 1> err = pose_error(forward(d, q, &jac), target);
+  for (int step = 0; step < steps; ++step) {
+    if (err.head<3>().norm() <= 1e-3 * tol_p &&
+        err.tail<3>().norm() <= 1e-3 * opt.orientation_tolerance) {
+      break;
+    }
+    const Eigen::Matrix<double, 6, 1> dq = jac.completeOrthogonalDecomposition().solve(err);
+    if (!dq.allFinite()) {
+      break;
+    }
+    double trial[6];
+    for (int i = 0; i < 6; ++i) {
+      trial[i] = q[i] + dq[i];
+    }
+    Eigen::Matrix<double, 6, 6> trial_jac;
+    const Eigen::Matrix<double, 6, 1> trial_err = pose_error(forward(d, trial, &trial_jac), target);
+    // Stalled: a step that does not take a tenth off the error will not
+    // reach the tolerance in the steps left.
+    if (trial_err.norm() >= 0.9 * err.norm()) {
+      if (trial_err.norm() < err.norm()) {
+        std::copy(trial, trial + 6, q);
+        err = trial_err;
+      }
+      break;
+    }
+    std::copy(trial, trial + 6, q);
+    err = trial_err;
+    jac = trial_jac;
+  }
+  return err.head<3>().norm() <= tol_p && err.tail<3>().norm() <= opt.orientation_tolerance;
+}
+
+// Appends q to out unless a configuration within rounding of it is there.
+inline bool append_new(double* q, double* out, int& written) {
+  constexpr double pi = 3.14159265358979323846;
+  for (int i = 0; i < 6; ++i) {
+    q[i] = wrap(q[i]);
+  }
+  for (int seen = 0; seen < written; ++seen) {
+    double far = 0.0;
+    for (int i = 0; i < 6; ++i) {
+      far = std::max(far, std::abs(wrap(out[seen * 6 + i] - q[i])));
+    }
+    if (far < 1e-6 * pi) {
+      return false;
+    }
+  }
+  std::copy(q, q + 6, out + written * 6);
+  ++written;
+  return true;
+}
+
+// Solves by one cut, appending to `out` the configurations not already there.
+// Returns whether the cut was well conditioned at this pose.
+// The roots a cut rejected, where they had got to, kept for the last resort
+// at a singular pose.
+struct rejects {
+  std::array<double, 6 * 72> q{};
+  int count = 0;
+};
+
+inline bool solve_cut(const data& d, const cut& c, const motion& target, const options& opt,
+                      double* out, int& written, int capacity, double* unrefined, report& r,
+                      rejects* kept = nullptr) {
+  const loop l = loop_of(d, c.reversed);
+  const motion pose = c.reversed ? target.inverse() : target;
+
+  const rhs_matrix rhs = rhs_tensor(c, l, pose);
+  const Eigen::ColPivHouseholderQR<Eigen::Matrix<double, 14, 8>> qr(rhs.leftCols<8>());
+  const Eigen::Matrix<double, 14, 14> q = qr.householderQ();
+  const Eigen::Matrix<double, 6, 14> w = q.rightCols<6>().transpose();
+  const auto s = sigma(c, rhs, w);
+  const double r_first = std::abs(qr.matrixQR()(0, 0));
+  r.columns = r_first > 0.0 ? std::abs(qr.matrixQR()(7, 7)) / r_first : 0.0;
+
+  // Sigma(x) m = 0 as an ordinary eigenproblem, in the tangent of the kept
+  // angle measured from some origin q0, y = tan((q - q0)/2) with
+  // tan(q0/2) = tau. Then x = (y + tau) / (1 - tau y), and
+  // (1 - tau y)^2 Sigma(x) = C0 + C1 y + L y^2 with
+  //
+  //   C0 = S0 + tau S1 + tau^2 S2,
+  //   C1 = -2 tau S0 + (1 - tau^2) S1 + 2 tau S2,
+  //   L  = tau^2 S0 - tau S1 + S2 = tau^2 Sigma(-1/tau),
+  //
+  // and the companion matrix needs L inverted. L is singular exactly when a
+  // configuration has the kept joint at q0 + pi. So the origin is 0 unless L
+  // is ill conditioned there, and otherwise the best conditioned of a few
+  // others, at angles no robot description is likely to favour: at q0 = pi/2
+  // the companion of an arm whose axes are coordinate axes has been seen to
+  // defeat Eigen's QR iteration. An origin whose eigenproblem does not
+  // converge gives way to the next. The generalised eigenproblem that would
+  // avoid the inverse altogether costs three times as much in Eigen.
+  using lu12 = Eigen::PartialPivLU<sigma_matrix>;
+  using companion_matrix = Eigen::Matrix<double, 24, 24>;
+  static constexpr double origins[] = {0.0, 0.41421356237309503, -0.61803398874989485,
+                                       1.7320508075688772, -2.414213562373095};
+  struct chart {
+    double tau;
+    double rcond;
+  };
+  std::array<chart, 5> charts{};
+  for (int k = 0; k < 5; ++k) {
+    const double t = origins[k];
+    charts[k] = {t, lu12(t * t * s[0] - t * s[1] + s[2]).rcond()};
+  }
+  // The origin 0 first when it will do, then the rest best conditioned first.
+  std::sort(charts.begin() + 1, charts.end(),
+            [](const chart& a, const chart& b) { return a.rcond > b.rcond; });
+  if (charts[0].rcond < 1e-6 && charts[1].rcond > charts[0].rcond) {
+    std::swap(charts[0], charts[1]);
+  }
+
+  double tau = 0.0;
+  lu12 lead;
+  sigma_matrix c0, c1, leading;
+  Eigen::Matrix<std::complex<double>, 24, 1> values;
+  bool solved = false;
+  r.charts_tried = 0;
+  for (const chart& ch : charts) {
+    ++r.charts_tried;
+    tau = ch.tau;
+    r.tau = tau;
+    r.rcond = ch.rcond;
+    leading = tau * tau * s[0] - tau * s[1] + s[2];
+    lead.compute(leading);
+    c0 = s[0] + tau * s[1] + tau * tau * s[2];
+    c1 = -2.0 * tau * s[0] + (1.0 - tau * tau) * s[1] + 2.0 * tau * s[2];
+    companion_matrix companion = companion_matrix::Zero();
+    companion.topRightCorner<12, 12>().setIdentity();
+    companion.bottomLeftCorner<12, 12>() = -lead.solve(c0);
+    companion.bottomRightCorner<12, 12>() = -lead.solve(c1);
+    if (!companion.allFinite()) {
+      continue;
+    }
+    // Eigenvalues only: the eigenvectors would cost as much again, and each
+    // real root's kernel vector is found from its own 12 x 12 matrix instead.
+    const Eigen::EigenSolver<companion_matrix> eigen(companion, false);
+    if (eigen.info() == Eigen::Success) {
+      values = eigen.eigenvalues();
+      solved = true;
+      break;
+    }
+  }
+  r.converged = solved;
+  const bool well_conditioned =
+      solved && r.columns >= opt.column_tolerance && r.rcond >= opt.leading_tolerance;
+  if (!solved) {
+    return false;
+  }
+
+  const double tol_p = opt.position_tolerance * reach(d);
+
+  // The real roots, in order. Several configurations can share the kept
+  // angle, and at the symmetric poses robots are commanded to, a tool
+  // pointing straight down say, they often do: then Sigma(y) has a kernel of
+  // that dimension, no single vector of which is any of their monomials. Roots
+  // that coincide are noted, and the caller solves at a nearby pose instead.
+  std::array<double, 24> reals{};
+  int real_count = 0;
+  for (int k = 0; k < 24; ++k) {
+    const std::complex<double> y = values[k];
+    if (std::isfinite(y.real()) && std::isfinite(y.imag()) &&
+        std::abs(y.imag()) <= opt.real_tolerance * (1.0 + std::abs(y))) {
+      reals[real_count++] = y.real();
+    }
+  }
+  std::sort(reals.begin(), reals.begin() + real_count);
+  r.real_roots += real_count;
+  bool coincide = false;
+  for (int k = 1; k < real_count; ++k) {
+    coincide = coincide ||
+               reals[k] - reals[k - 1] <= opt.cluster_tolerance * (1.0 + std::abs(reals[k]));
+  }
+  const int rejected_before = r.rejected;
+
+  for (int root = 0; root < real_count && written < capacity; ++root) {
+    const double yr = reals[root];
+    // The monomials m span the kernel of C0 + C1 y + L y^2 at the root: two
+    // steps of inverse iteration, from a vector no kernel is orthogonal to
+    // but by accident, find it. The matrix is singular to rounding, which is
+    // what makes the steps converge at once; it is shifted off the root by a
+    // little more than that, or a pivot can be exactly zero and the step
+    // infinite.
+    const double shift = yr + 1e-10 * (1.0 + std::abs(yr));
+    const lu12 at(c0 + shift * c1 + shift * shift * leading);
+    Eigen::Matrix<double, 12, 1> mono;
+    for (int i = 0; i < 12; ++i) {
+      mono[i] = 1.0 + 0.1 * i;
+    }
+    for (int step = 0; step < 2; ++step) {
+      mono = at.solve(mono);
+      const double norm = mono.norm();
+      if (!(norm > 0.0) || !std::isfinite(norm)) {
+        break;
+      }
+      mono /= norm;
+    }
+    if (!mono.allFinite()) {
+      continue;
+    }
+
+    // Each of the other two tangents is a ratio of monomials one power
+    // apart; take the pair largest in size, as an angle, so that a joint at
+    // pi is a zero denominator rather than an infinite tangent.
+    const auto angle_from = [&](bool first) {
+      double num = 0.0, den = 0.0, size = -1.0;
+      for (int i = 0; i < (first ? 3 : 4); ++i) {
+        for (int j = 0; j < (first ? 3 : 2); ++j) {
+          const double hi = first ? mono[(i + 1) * 3 + j] : mono[i * 3 + j + 1];
+          const double lo = mono[i * 3 + j];
+          if (hi * hi + lo * lo > size) {
+            size = hi * hi + lo * lo;
+            num = hi;
+            den = lo;
+          }
+        }
+      }
+      return 2.0 * std::atan2(num, den);
+    };
+    std::array<double, 6> loop_q{};
+    // tan(q/2) = (y + tau) / (1 - tau y), as an angle, so that q = pi is a
+    // zero denominator and nothing worse.
+    loop_q[c.kept[0]] = 2.0 * std::atan2(yr + tau, 1.0 - tau * yr);
+    loop_q[c.kept[1]] = angle_from(true);
+    loop_q[c.kept[2]] = angle_from(false);
+
+    // The right side's joints, from the system they were eliminated from:
+    // N X = lhs - constant, in least squares.
+    std::array<std::array<double, 3>, 3> u;
+    for (int j = 0; j < 3; ++j) {
+      const double t = loop_q[c.kept[j]];
+      u[j] = {std::cos(t), std::sin(t), 1.0};
+    }
+    const quantities rhs_side = evaluate_lhs(c, u) - rhs.col(8);
+    const Eigen::Matrix<double, 8, 1> products = qr.solve(rhs_side);
+    loop_q[c.rhs[0]] = std::atan2(products[5], products[2]);
+    loop_q[c.rhs[1]] = std::atan2(products[7], products[6]);
+
+    // The removed joint, from the loop: O0 R0 ... O5 R5 Tool P^-1 = I.
+    motion before;
+    for (int i = 0; i < c.stripped; ++i) {
+      before = before * l.turned(i, std::cos(loop_q[i]), std::sin(loop_q[i]));
+    }
+    before = before * l.origin[c.stripped];
+    motion after;
+    for (int i = c.stripped + 1; i < 6; ++i) {
+      after = after * l.turned(i, std::cos(loop_q[i]), std::sin(loop_q[i]));
+    }
+    after = after * l.tool * pose.inverse();
+    const matrix3 turn = (before.inverse() * after.inverse()).r;
+    const vector3 axis = l.axis[c.stripped];
+    const vector3 vee(turn(2, 1) - turn(1, 2), turn(0, 2) - turn(2, 0), turn(1, 0) - turn(0, 1));
+    loop_q[c.stripped] = std::atan2(0.5 * axis.dot(vee), 0.5 * (turn.trace() - 1.0));
+
+    double qv[6];
+    for (int i = 0; i < 6; ++i) {
+      qv[c.reversed ? 5 - i : i] = loop_q[i];
+    }
+    if (unrefined != nullptr) {
+      for (int i = 0; i < 6; ++i) {
+        unrefined[written * 6 + i] = wrap(qv[i]);
+      }
+    }
+
+    if (!refine(d, target, opt, tol_p, qv, opt.newton_steps)) {
+      ++r.rejected;
+      if (kept != nullptr && kept->count < 72) {
+        std::copy(qv, qv + 6, kept->q.begin() + 6 * kept->count++);
+      }
+      continue;  // not a configuration: a root some cuts have beyond them
+    }
+    if (!append_new(qv, out, written)) {
+      ++r.repeated;
+    }
+  }
+  // Clean when nothing suggests a configuration was lost: no roots
+  // coincided, and an exact cut rejected none.
+  const bool clean = !coincide && (!c.exact || r.rejected == rejected_before);
+  return well_conditioned && clean;
+}
+
+// Writes up to `capacity` configurations, six joint angles each in
+// (-pi, pi], for the tool at `position` with orientation `rotation`, a
+// row-major rotation matrix. Returns how many were written. `unrefined`, if
+// given, receives each configuration of the first cut as the elimination
+// produced it, before Newton's steps, for measuring the elimination itself.
+inline int solve(const data& d, const double* position, const double* rotation, double* out,
+                 int capacity, const options& opt = {}, double* unrefined = nullptr,
+                 report* rep = nullptr) {
+  report local;
+  report& r = rep != nullptr ? *rep : local;
+  r = report{};
+  matrix3 target_r;
+  target_r << rotation[0], rotation[1], rotation[2], rotation[3], rotation[4], rotation[5],
+      rotation[6], rotation[7], rotation[8];
+  const motion target{target_r, vector3(position[0], position[1], position[2])};
+
+  int written = 0;
+  bool settled = false;
+  rejects kept;
+  for (int k = 0; k < d.cut_count && k < max_cuts && !settled; ++k) {
+    ++r.cuts_tried;
+    settled = solve_cut(d, d.cuts[k], target, opt, out, written, capacity,
+                        k == 0 ? unrefined : nullptr, r, &kept);
+  }
+  if (settled || !opt.perturb) {
+    return written;
+  }
+
+  // No cut was clean here. Solve at a pose a little way off, which is
+  // generic where this one is not, and carry each configuration found there
+  // back to this pose by Newton's steps. From a ten-thousandth of a radian
+  // they converge in two or three; at a singular pose they land on the curve
+  // of configurations there, giving points of it. A pose on the boundary of
+  // the workspace can be nudged out of it, and the elbow straight on an arm
+  // of the Universal Robots shape, its zero configuration among them, is on
+  // it. So a nudge that finds nothing gives way to the opposite one, then to
+  // nudges towards the base and away from it, one of which is inward at an
+  // outer boundary and the other at an inner one, then to one about another
+  // axis.
+  r.perturbed = true;
+  const double size = opt.perturbation;
+  const double tol_p = opt.position_tolerance * reach(d);
+  const vector3 a1(0.48, -0.6, 0.64);
+  const vector3 t1(-0.36, 0.48, 0.8);
+  const vector3 a2(0.0, 0.8, 0.6);
+  const vector3 t2(0.8, 0.0, -0.6);
+  // Towards the base, in the tool's frame, since the nudge multiplies on the
+  // right.
+  vector3 inward = -(target.r.transpose() * target.t);
+  inward = inward.norm() > 0.0 ? vector3(inward.normalized()) : t1;
+  const double step = size * reach(d);
+  const matrix3 small = Eigen::AngleAxisd(size, a1).toRotationMatrix();
+  const motion nudges[5] = {{small, step * t1},
+                            {small.transpose(), -step * t1},
+                            {small, step * inward},
+                            {small.transpose(), -step * inward},
+                            {Eigen::AngleAxisd(size, a2).toRotationMatrix(), step * t2}};
+  const int before = written;
+  for (const motion& nudge : nudges) {
+    const motion nearby = target * nudge;
+    std::array<double, 6 * 32> found{};
+    int found_count = 0;
+    report ignored;
+    for (int k = 0; k < d.cut_count && k < max_cuts; ++k) {
+      if (solve_cut(d, d.cuts[k], nearby, opt, found.data(), found_count, 32, nullptr, ignored)) {
+        break;
+      }
+    }
+    for (int k = 0; k < found_count && written < capacity; ++k) {
+      double q[6];
+      std::copy(found.begin() + 6 * k, found.begin() + 6 * k + 6, q);
+      if (refine(d, target, opt, tol_p, q, opt.singular_steps)) {
+        append_new(q, out, written);
+      }
+    }
+    if (written > before) {
+      break;
+    }
+  }
+
+  // Where every nudge leaves the workspace, as at a pose with the elbow
+  // straight and the wrist singular at once, which sits at a corner of the
+  // reachable poses, the roots rejected here are what is left: near
+  // configurations of the curve, but not near enough for the first steps.
+  if (written == before) {
+    for (int k = 0; k < kept.count && written < capacity; ++k) {
+      double q[6];
+      std::copy(kept.q.begin() + 6 * k, kept.q.begin() + 6 * k + 6, q);
+      if (refine(d, target, opt, tol_p, q, opt.singular_steps)) {
+        append_new(q, out, written);
+      }
+    }
+  }
+  return written;
+}
+
+}  // namespace six_r_kernel
+}  // namespace ik
+}  // namespace varietas
+
+#endif

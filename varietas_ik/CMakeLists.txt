@@ -45,6 +45,12 @@ if(BUILD_TESTING)
   target_link_libraries(test_general_6r ${PROJECT_NAME})
   target_include_directories(test_general_6r PRIVATE test)
 
+  # The same arms solved in doubles at thousands of poses, and one pose solved
+  # exactly to compare with.
+  ament_add_gtest(test_general_6r_solver test/test_general_6r_solver.cpp TIMEOUT 600)
+  target_link_libraries(test_general_6r_solver ${PROJECT_NAME})
+  target_include_directories(test_general_6r_solver PRIVATE test)
+
   ament_add_gtest(test_decoupled_ik test/test_decoupled_ik.cpp TIMEOUT 600)
   target_link_libraries(test_decoupled_ik ${PROJECT_NAME})
   target_include_directories(test_decoupled_ik PRIVATE test)
