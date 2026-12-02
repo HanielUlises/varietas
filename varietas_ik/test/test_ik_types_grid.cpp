@@ -158,9 +158,9 @@ TEST(IkTypesGrid, Transform6D) {
 
 TEST(IkTypesGrid, TranslationDirection5D) {
   solves_on_grid(ik_type::translation_direction5d, first(industrial_six(), 5), x_dir);
-  // The elbow straight: 13 targets, every one with q3 = 0, are left unsolved
-  // by the padded arm's fallbacks.
-  solves_on_grid(ik_type::translation_direction5d, first(ur_style_six(), 5), z_dir, 13);
+  // The elbow straight, q3 = 0, at 13 targets: solved only at a pose turned
+  // about the tool's direction.
+  solves_on_grid(ik_type::translation_direction5d, first(ur_style_six(), 5), z_dir);
   solves_on_grid(ik_type::translation_direction5d, first(general_six(), 5), z_dir);
 }
 
@@ -206,16 +206,18 @@ TEST(IkTypesGrid, TranslationXY2D) {
 
 TEST(IkTypesGrid, TranslationXYOrientation3D) {
   // The wrist centre at full reach with the last link folded back, q2 = 0 and
-  // q3 a half turn: 4 targets unsolved.
-  solves_on_grid(ik_type::translation_xy_orientation3d, varietas_test::planar_three_link(), z_dir, 4);
+  // q3 a half turn, where the virtual turns' spurious configurations form a
+  // curve: 4 targets solved only by the last resort's nudges.
+  solves_on_grid(ik_type::translation_xy_orientation3d, varietas_test::planar_three_link(), z_dir);
 }
 
 TEST(IkTypesGrid, TranslationAxisAngle4D) {
   const auto industrial = first(industrial_six(), 4);
   solves_on_grid(ik_type::translation_x_axis_angle4d, industrial, z_dir);
   solves_on_grid(ik_type::translation_y_axis_angle4d, industrial, z_dir);
-  // The elbow folded, q3 a half turn: 3 targets unsolved.
-  solves_on_grid(ik_type::translation_z_axis_angle4d, industrial, z_dir, 3);
+  // The tool's direction along z, a cone of angle 0 or a half turn, where the
+  // padded arm is degenerate: 3 targets solved only from a nudged angle.
+  solves_on_grid(ik_type::translation_z_axis_angle4d, industrial, z_dir);
   const auto general = first(general_six(), 4);
   solves_on_grid(ik_type::translation_x_axis_angle4d, general, z_dir);
   solves_on_grid(ik_type::translation_y_axis_angle4d, general, z_dir);

@@ -1878,6 +1878,167 @@ inline bool strikes(const typed_solver& ts, const double* q, const ik_target& t)
   }
 }
 
+// Appends a configuration of the arm, n values of a padded row, to `out`
+// unless one within rounding of it is there. Angles are wrapped.
+inline bool append_typed(const typed_solver& ts, const double* row, double* out, int& written) {
+  const int n = ts.real.joints;
+  for (int seen = 0; seen < written; ++seen) {
+    double far = 0.0;
+    for (int i = 0; i < n; ++i) {
+      const double gap = out[seen * n + i] - row[i];
+      far = std::max(far, std::abs(ts.real.prismatic[i] ? gap : wrap(gap)));
+    }
+    if (far < 1e-7) {
+      return false;
+    }
+  }
+  for (int i = 0; i < n; ++i) {
+    out[written * n + i] = ts.real.prismatic[i] ? row[i] : wrap(row[i]);
+  }
+  ++written;
+  return true;
+}
+
+// The last resort of solve_typed, for a target where nothing the padded arm's
+// solve returned strikes it. Three ways that happens, each at a target on the
+// boundary of what the arm reaches or where it is singular:
+//
+// - The virtual joints' spurious configurations, two turns making a half
+//   turn, form a curve there, and the nudges of `solve` stop at the first
+//   that brings any configuration back, spurious or not. A planar arm of
+//   three asked for x, y and an angle, at full reach with its last link
+//   folded back, is one.
+// - The padded arm is ill conditioned near the pose that represents the
+//   target, while the target leaves a turn about the tool's direction free,
+//   so another pose, turned about that direction, represents it as well.
+//   The arm of the Universal Robots shape asked for a position and a
+//   direction with its elbow straight is one.
+// - A held virtual value makes the padded arm degenerate at every pose: a
+//   cone of angle 0 or a half turn puts the spin and the turn about the
+//   cone's axis on one line.
+//
+// So: poses turned about the direction, solved in full; then nudges of
+// growing size, of the pose and of the held virtual values, each
+// configuration found carried back to the target's pose by damped steps; and
+// only configurations that strike count.
+inline int solve_typed_last_resort(const typed_solver& ts, const ik_target& t, const double* free_values,
+                                   double* out, int capacity) {
+  std::array<double, max_joints> held{};
+  int held_count = 0;
+  for (int k = 0; k < ts.user_free; ++k) {
+    held[held_count++] = free_values[k];
+  }
+  const motion pose = pose_for(ts, t, held.data(), held_count);
+  const data d = ts.route == 0 ? ts.six : hold(ts.held, held.data());
+  const options opt;
+  options plain;
+  plain.perturb = false;
+  const double tol_p = opt.position_tolerance * reach(d);
+  const auto to_arrays = [](const motion& m, double* position, double* rotation) {
+    for (int a = 0; a < 3; ++a) {
+      position[a] = m.t[a];
+      for (int b = 0; b < 3; ++b) {
+        rotation[3 * a + b] = m.r(a, b);
+      }
+    }
+  };
+  int written = 0;
+
+  if (ts.route == 0 &&
+      (ts.kind == ik_kind::translation_direction5d || ts.kind == ik_kind::ray4d)) {
+    const vector3 along = to_vector(ts.direction).normalized();
+    for (const double angle : {0.7, 1.9, 2.9, -1.3}) {
+      const motion turned{pose.r * rotation_about(along, std::cos(angle), std::sin(angle)), pose.t};
+      double position[3];
+      double rotation[9];
+      to_arrays(turned, position, rotation);
+      std::array<double, 6 * 64> six{};
+      const int found = solve(d, position, rotation, six.data(), 64, opt);
+      for (int c = 0; c < found && written < capacity; ++c) {
+        if (strikes(ts, &six[6 * c], t)) {
+          append_typed(ts, &six[6 * c], out, written);
+        }
+      }
+    }
+    if (written > 0) {
+      return written;
+    }
+  }
+
+  const vector3 a1(0.48, -0.6, 0.64);
+  const vector3 t1(-0.36, 0.48, 0.8);
+  const vector3 a2(0.0, 0.8, 0.6);
+  const vector3 t2(0.8, 0.0, -0.6);
+  vector3 inward = -(pose.r.transpose() * pose.t);
+  inward = inward.norm() > 0.0 ? vector3(inward.normalized()) : t1;
+  const bool virtual_held = held_count > ts.user_free;
+  for (const double size : {1e-4, 1e-3, 1e-2}) {
+    const double step = size * reach(d);
+    const matrix3 small = Eigen::AngleAxisd(size, a1).toRotationMatrix();
+    const motion nudges[5] = {{small, step * t1},
+                              {small.transpose(), -step * t1},
+                              {small, step * inward},
+                              {small.transpose(), -step * inward},
+                              {Eigen::AngleAxisd(size, a2).toRotationMatrix(), step * t2}};
+    for (int m = 0; m < (virtual_held ? 7 : 5); ++m) {
+      motion nearby = pose;
+      std::array<double, max_joints> moved = held;
+      if (m < 5) {
+        nearby = pose * nudges[m];
+      } else {
+        for (int k = ts.user_free; k < held_count; ++k) {
+          moved[k] += m == 5 ? size : -size;
+        }
+      }
+      double position[3];
+      double rotation[9];
+      to_arrays(nearby, position, rotation);
+      // What was found there, as configurations of the six of d.
+      std::array<double, 6 * 64> six{};
+      int found = 0;
+      if (ts.route == 0) {
+        found = solve(d, position, rotation, six.data(), 64, plain);
+      } else {
+        std::array<double, 64 * max_joints> rows{};
+        found = solve_held(ts.held, moved.data(), position, rotation, rows.data(), 64, plain);
+        for (int c = 0; c < found; ++c) {
+          int next = 0;
+          for (int i = 0; i < ts.held.joints; ++i) {
+            if (!is_held(ts.held, i)) {
+              six[6 * c + next++] = rows[static_cast<std::size_t>(c) * ts.held.joints + i];
+            }
+          }
+        }
+      }
+      for (int c = 0; c < found && written < capacity; ++c) {
+        double q[6];
+        std::copy(six.begin() + 6 * c, six.begin() + 6 * c + 6, q);
+        if (!refine_damped(d, pose, opt, tol_p, q, opt.singular_steps)) {
+          continue;
+        }
+        // The padded row, with the held values the target asks for.
+        std::array<double, max_joints> row{};
+        if (ts.route == 0) {
+          std::copy(q, q + 6, row.begin());
+        } else {
+          int next = 0;
+          int h = 0;
+          for (int i = 0; i < ts.held.joints; ++i) {
+            row[i] = is_held(ts.held, i) ? held[h++] : q[next++];
+          }
+        }
+        if (strikes(ts, row.data(), t)) {
+          append_typed(ts, row.data(), out, written);
+        }
+      }
+    }
+    if (written > 0) {
+      break;
+    }
+  }
+  return written;
+}
+
 // Every configuration of the arm, ts.real.joints values each, striking the
 // target, with the arm's free joints, if any, at `free_values`.
 inline int solve_typed(const typed_solver& ts, const ik_target& t, const double* free_values,
@@ -1925,6 +2086,9 @@ inline int solve_typed(const typed_solver& ts, const ik_target& t, const double*
     }
     std::copy(row, row + n, out + written * n);
     ++written;
+  }
+  if (written == 0) {
+    written = solve_typed_last_resort(ts, t, free_values, out, capacity);
   }
   return written;
 }
