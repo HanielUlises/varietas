@@ -611,6 +611,56 @@ struct rejects {
 // singular pose shows them to every cut, and only a nudged pose helps.
 enum class cut_outcome { clean, ill_conditioned, unclean };
 
+// The change of a cut's monomials x_a^i x_b^j, i <= 3, j <= 2, at index
+// 3 i + j, that turns both tangents' charts. A tangent x = a / b, and x^i of
+// degree n as the binary form a^i b^(n - i), becomes (c a - s b)^i
+// (s a + c b)^(n - i): the joint's angle less twice the turn, so that a joint
+// at pi, its tangent at infinity, has a finite one. The turns are angles no
+// robot description favours.
+inline const Eigen::Matrix<double, 12, 12>& turned_charts() {
+  static const Eigen::Matrix<double, 12, 12> change = [] {
+    // For one tangent of degree n: entry (k, i), the coefficient of a^k
+    // b^(n - k) in the turned form i.
+    const auto one = [](int n, double angle) {
+      const double c = std::cos(angle);
+      const double s = std::sin(angle);
+      Eigen::Matrix<double, 4, 4> m = Eigen::Matrix<double, 4, 4>::Zero();
+      for (int i = 0; i <= n; ++i) {
+        std::array<double, 5> poly{1.0, 0.0, 0.0, 0.0, 0.0};  // by power of a
+        for (int f = 0; f < n; ++f) {
+          // Multiply by (c a - s b) for the first i factors, (s a + c b) after.
+          const double in_a = f < i ? c : s;
+          const double in_b = f < i ? -s : c;
+          std::array<double, 5> next{};
+          for (int k = 0; k < 4; ++k) {
+            next[k + 1] += in_a * poly[k];
+            next[k] += in_b * poly[k];
+          }
+          poly = next;
+        }
+        for (int k = 0; k <= n; ++k) {
+          m(k, i) = poly[k];
+        }
+      }
+      return m;
+    };
+    const Eigen::Matrix<double, 4, 4> ta = one(3, 0.3827);
+    const Eigen::Matrix<double, 4, 4> tb = one(2, 0.7209);
+    Eigen::Matrix<double, 12, 12> out;
+    for (int i = 0; i < 4; ++i) {
+      for (int j = 0; j < 3; ++j) {
+        for (int k = 0; k < 4; ++k) {
+          for (int l = 0; l < 3; ++l) {
+            out(i * 3 + j, k * 3 + l) = ta(k, i) * tb(l, j);
+          }
+        }
+      }
+    }
+    return out;
+  }();
+  return change;
+}
+
 // Solves by one cut, appending to `out` the configurations not already there.
 inline cut_outcome solve_cut(const data& d, const cut& c, const motion& target, const options& opt,
                       double* out, int& written, int capacity, double* unrefined, report& r,
@@ -885,13 +935,21 @@ inline cut_outcome solve_cut(const data& d, const cut& c, const motion& target, 
       continue;
     }
     const Eigen::Matrix<double, 12, Eigen::Dynamic> kernel = block;
+    // The separation reads the other two kept joints' tangents off ratios of
+    // monomials, and a joint at pi has its tangent at infinity: two
+    // configurations of a cluster with that joint at pi both have an infinite
+    // eigenvalue below, and are not separated. So the kernel is taken to
+    // turned charts first, a change of the monomials under which no joint a
+    // robot is commanded to has its tangent at infinity; the eigenvectors are
+    // the same, and carry the kernel itself.
+    const Eigen::Matrix<double, 12, Eigen::Dynamic> turned = turned_charts() * kernel;
     constexpr double lambda = 0.6180339887498949;
     Eigen::Matrix<double, 6, Eigen::Dynamic> lower(6, k), upper(6, k);
     int row = 0;
     for (int i = 0; i < 3; ++i) {
       for (int j = 0; j < 2; ++j, ++row) {
-        lower.row(row) = kernel.row(i * 3 + j);
-        upper.row(row) = kernel.row((i + 1) * 3 + j) + lambda * kernel.row(i * 3 + j + 1);
+        lower.row(row) = turned.row(i * 3 + j);
+        upper.row(row) = turned.row((i + 1) * 3 + j) + lambda * turned.row(i * 3 + j + 1);
       }
     }
     int carried = 0;
@@ -1626,36 +1684,69 @@ inline int solve_parallel(const parallel_arm& pa, const double* position, const 
       const matrix3 r5 = turn(a[4], q5);
       const vector3 x = o[5].r.transpose() * r5.transpose() * o[4].r.transpose() * (pa.sign4 * a[3]);
       const vector3 y = tool.r * w.r.transpose() * n;
-      const double q6 = turn_between(a[5], y, x);
-      const matrix3 after = o[4].r * r5 * o[5].r * turn(a[5], q6) * tool.r;
-      const matrix3 rm = w.r * after.transpose();
-      const vector3 tm = c1 - rm * (o[4].t + o[4].r * c5);
-
-      // The planar arm: Rot(a2, q2) X(q3) = Y, X(q3) = o3 + O3 Rot(a3, q3) o4.
-      const vector3 y2 = o[1].r.transpose() * (tm - o[1].t);
+      // The point the planar arm places, with the sixth joint at q6, and in
+      // `rm` the frame its last joint ends in.
+      const auto placed = [&](double q6, matrix3& rm) {
+        const matrix3 after = o[4].r * r5 * o[5].r * turn(a[5], q6) * tool.r;
+        rm = w.r * after.transpose();
+        const vector3 tm = c1 - rm * (o[4].t + o[4].r * c5);
+        return vector3(o[1].r.transpose() * (tm - o[1].t));
+      };
+      // The planar arm: Rot(a2, q2) X(q3) = Y, X(q3) = o3 + O3 Rot(a3, q3) o4,
+      // which reaches Y when |Y|^2 - offset = p cos q3 + q sin q3.
       const vector3 o3 = o[2].t, o4 = o[3].t;
       const vector3 u3 = o[2].r.transpose() * o3;
       const double a3o4 = a[2].dot(o4);
-      double q3s[2];
-      const int n3 = trig(2.0 * u3.dot(o4 - a3o4 * a[2]), 2.0 * u3.dot(a[2].cross(o4)),
-                          y2.squaredNorm() - o3.squaredNorm() - o4.squaredNorm() -
-                              2.0 * a3o4 * u3.dot(a[2]),
-                          q3s);
-      for (int i3 = 0; i3 < n3 && written < capacity; ++i3) {
-        const double q3 = q3s[i3];
-        const vector3 x3 = o3 + o[2].r * turn(a[2], q3) * o4;
-        const double q2 = turn_between(a[1], x3, y2);
-        const matrix3 before4 = o[1].r * turn(a[1], q2) * o[2].r * turn(a[2], q3) * o[3].r;
-        const double q4 = angle_of(before4.transpose() * rm, a[3]);
-        double q[6] = {q1, q2, q3, q4, q5, q6};
-        if (!refine(d, target, options{}, options{}.position_tolerance * reach(d), q, 8)) {
-          continue;
+      const double planar_c = 2.0 * u3.dot(o4 - a3o4 * a[2]);
+      const double planar_s = 2.0 * u3.dot(a[2].cross(o4));
+      const double offset = o3.squaredNorm() + o4.squaredNorm() + 2.0 * a3o4 * u3.dot(a[2]);
+
+      double q6s[2] = {turn_between(a[5], y, x), 0.0};
+      int n6 = 1;
+      // With the wrist singular, the sixth axis along the parallel ones, y
+      // lies along it and the sixth joint is free along a curve of
+      // configurations; any value of it on the curve will do, but the one
+      // turn_between picks need not be on it, and with the elbow straight
+      // only one value is. |Y|^2 is A + B cos q6 + C sin q6, three samples
+      // give it, and the sixth joint is taken where |Y|^2 is in the middle of
+      // what both allow: a point of the curve, or its one point at the corner.
+      if ((y - a[5] * a[5].dot(y)).norm() < 1e-9) {
+        matrix3 unused;
+        const double s0 = placed(0.0, unused).squaredNorm();
+        const double s1 = placed(1.5707963267948966, unused).squaredNorm();
+        const double s2 = placed(3.141592653589793, unused).squaredNorm();
+        const double big_a = 0.5 * (s0 + s2), big_b = 0.5 * (s0 - s2), big_c = s1 - big_a;
+        const double swing = std::hypot(big_b, big_c);
+        const double planar = std::hypot(planar_c, planar_s);
+        const double lo = std::max(big_a - swing, offset - planar);
+        const double hi = std::min(big_a + swing, offset + planar);
+        if (lo <= hi + 1e-12 * (1.0 + std::abs(offset))) {
+          const int found = trig(big_b, big_c, 0.5 * (lo + hi) - big_a, q6s);
+          n6 = found > 0 ? found : 1;
         }
-        double row[6];
-        for (int k = 0; k < 6; ++k) {
-          row[pa.reversed ? 5 - k : k] = q[k];
+      }
+      for (int i6 = 0; i6 < n6; ++i6) {
+        const double q6 = q6s[i6];
+        matrix3 rm;
+        const vector3 y2 = placed(q6, rm);
+        double q3s[2];
+        const int n3 = trig(planar_c, planar_s, y2.squaredNorm() - offset, q3s);
+        for (int i3 = 0; i3 < n3 && written < capacity; ++i3) {
+          const double q3 = q3s[i3];
+          const vector3 x3 = o3 + o[2].r * turn(a[2], q3) * o4;
+          const double q2 = turn_between(a[1], x3, y2);
+          const matrix3 before4 = o[1].r * turn(a[1], q2) * o[2].r * turn(a[2], q3) * o[3].r;
+          const double q4 = angle_of(before4.transpose() * rm, a[3]);
+          double q[6] = {q1, q2, q3, q4, q5, q6};
+          if (!refine(d, target, options{}, options{}.position_tolerance * reach(d), q, 8)) {
+            continue;
+          }
+          double row[6];
+          for (int k = 0; k < 6; ++k) {
+            row[pa.reversed ? 5 - k : k] = q[k];
+          }
+          append_new(d, row, out, written);
         }
-        append_new(d, row, out, written);
       }
     }
   }

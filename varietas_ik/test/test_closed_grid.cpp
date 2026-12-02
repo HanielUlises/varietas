@@ -213,20 +213,24 @@ TEST(ClosedGrid, TwoParallelAxesAndAWristTakenFromTheTool) {
 }
 
 TEST(ClosedGrid, ThreeParallelAxes) {
-  // The elbow straight, q3 = 0, with the wrist singular: 52 poses the closed
-  // form returns nothing at, which the elimination solves.
-  six_on_grid(varietas_test::ur_style_six(), true, {52, 0, 0});
+  // Among them the corner where the elbow is straight and the wrist singular
+  // at once, where the sixth joint is free along a curve and only one value
+  // of it leaves the planar arm in reach.
+  six_on_grid(varietas_test::ur_style_six(), true);
+}
+
+TEST(ClosedGrid, ThreeParallelAxesTakenFromTheTool) {
+  six_on_grid(varietas::ik::parallel_detail::reversed(varietas_test::ur_style_six().fold_fixed_joints()), true);
 }
 
 TEST(ClosedGrid, ShoulderPairAndASkewedWrist) { six_on_grid(varietas_test::skewed_wrist_six(), true); }
 
 TEST(ClosedGrid, EliminationAsTheControl) {
-  // The elimination's own gap on this arm. Dropped: two configurations whose
-  // roots coincide in the eliminated joint, at a clean cut, come back as one.
-  // (A configuration half a turn off in orientation, where the first and
-  // last axes line up, was once accepted: the kernel's orientation error was
-  // sin(angle), which vanishes at a half turn.)
-  six_on_grid(varietas_test::broken_wrist_six(), false, {0, 0, 15});
+  // Where the first and last axes line up, a configuration half a turn off in
+  // orientation was once accepted, the kernel's orientation error being
+  // sin(angle); and configurations of a cluster with a joint at pi, its
+  // tangent at infinity, were once not separated, and came back as one.
+  six_on_grid(varietas_test::broken_wrist_six(), false);
   six_on_grid(varietas_test::general_six(), false);
 }
 
