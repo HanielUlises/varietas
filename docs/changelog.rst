@@ -72,7 +72,7 @@ Unreleased
   sides, solving at nudged poses where roots coincide or a cut degenerates,
   and Levenberg and Marquardt's steps onto the curve at a singular pose. On
   20 000 random poses of each test arm it returns the configuration that made
-  the pose every time, in a median of 89 to 139 µs; at a rational pose, the
+  the pose every time, in a median of 92 to 135 µs; at a rational pose, the
   real points of the arm's ideal over :math:`\Q`.
 * ``emit_general_6r`` and ``urdf_codegen --elimination``, a header that carries
   the kernel's own text and needs only Eigen, returning what the solver in

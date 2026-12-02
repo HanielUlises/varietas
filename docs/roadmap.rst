@@ -30,15 +30,17 @@ Roots that a cut always has
 ===========================
 
 **Why.** Some cuts have roots that are no configuration at the same tangents
-at every pose: on a spherical wrist with skewed axes, every complete cut has
-four at each of two. They coincide, so every query takes the fallback for
-coinciding roots, and that arm costs twice what it should
-(:doc:`guide/general_6r`).
+at every pose: on a spherical wrist with skewed axes, some complete cuts have
+four at each of two. They coincide, so every query by such a cut takes the
+fallback for coinciding roots, and the solver can use the cut only as a
+backup (:doc:`guide/general_6r`). An arm all of whose complete cuts were like
+that would pay the fallback on every query.
 
 **What is needed.** The factor of :math:`\det\Sigma(x)` that does not depend
 on the pose, as the greatest common divisor of the determinants at two poses,
-modulo a prime and then over :math:`\Q`; its roots skipped at run time; and a
-cut with as many other roots as configurations counted as exact.
+modulo a prime and then over :math:`\Q`; and its roots set apart at run time
+without losing a configuration whose kept angle falls near one. A four-fold
+root moves by about :math:`10^{-4}` under rounding, which is the difficulty.
 
 A certificate for the reconstruction
 ====================================

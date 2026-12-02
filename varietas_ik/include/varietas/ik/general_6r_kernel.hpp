@@ -477,7 +477,6 @@ inline bool append_new(double* q, double* out, int& written) {
 }
 
 // Solves by one cut, appending to `out` the configurations not already there.
-// Returns whether the cut was well conditioned at this pose.
 // The roots a cut rejected, where they had got to, kept for the last resort
 // at a singular pose.
 struct rejects {
@@ -485,7 +484,14 @@ struct rejects {
   int count = 0;
 };
 
-inline bool solve_cut(const data& d, const cut& c, const motion& target, const options& opt,
+// How a cut fared at a pose. Ill conditioned is the cut's own trouble, and
+// another cut, with another right side, may not share it. Coinciding roots,
+// or an exact cut's rejected one, are the pose's trouble: a symmetric or
+// singular pose shows them to every cut, and only a nudged pose helps.
+enum class cut_outcome { clean, ill_conditioned, unclean };
+
+// Solves by one cut, appending to `out` the configurations not already there.
+inline cut_outcome solve_cut(const data& d, const cut& c, const motion& target, const options& opt,
                       double* out, int& written, int capacity, double* unrefined, report& r,
                       rejects* kept = nullptr) {
   const loop l = loop_of(d, c.reversed);
@@ -571,7 +577,7 @@ inline bool solve_cut(const data& d, const cut& c, const motion& target, const o
   const bool well_conditioned =
       solved && r.columns >= opt.column_tolerance && r.rcond >= opt.leading_tolerance;
   if (!solved) {
-    return false;
+    return cut_outcome::ill_conditioned;
   }
 
   const double tol_p = opt.position_tolerance * reach(d);
@@ -702,7 +708,10 @@ inline bool solve_cut(const data& d, const cut& c, const motion& target, const o
   // Clean when nothing suggests a configuration was lost: no roots
   // coincided, and an exact cut rejected none.
   const bool clean = !coincide && (!c.exact || r.rejected == rejected_before);
-  return well_conditioned && clean;
+  if (!well_conditioned) {
+    return cut_outcome::ill_conditioned;
+  }
+  return clean ? cut_outcome::clean : cut_outcome::unclean;
 }
 
 // Damped steps from a configuration of the caller's, for the poses the
@@ -745,15 +754,18 @@ inline int solve(const data& d, const double* position, const double* rotation, 
       rotation[6], rotation[7], rotation[8];
   const motion target{target_r, vector3(position[0], position[1], position[2])};
 
+  // The next cut is tried only while the last was ill conditioned; roots
+  // that coincide go straight to a nudged pose, since every cut sees them.
   int written = 0;
-  bool settled = false;
+  cut_outcome outcome = cut_outcome::ill_conditioned;
   rejects kept;
-  for (int k = 0; k < d.cut_count && k < max_cuts && !settled; ++k) {
+  for (int k = 0; k < d.cut_count && k < max_cuts && outcome == cut_outcome::ill_conditioned;
+       ++k) {
     ++r.cuts_tried;
-    settled = solve_cut(d, d.cuts[k], target, opt, out, written, capacity,
+    outcome = solve_cut(d, d.cuts[k], target, opt, out, written, capacity,
                         k == 0 ? unrefined : nullptr, r, &kept);
   }
-  if (settled || !opt.perturb) {
+  if (outcome == cut_outcome::clean || !opt.perturb) {
     return written;
   }
 
@@ -793,7 +805,8 @@ inline int solve(const data& d, const double* position, const double* rotation, 
     int found_count = 0;
     report ignored;
     for (int k = 0; k < d.cut_count && k < max_cuts; ++k) {
-      if (solve_cut(d, d.cuts[k], nearby, opt, found.data(), found_count, 32, nullptr, ignored)) {
+      if (solve_cut(d, d.cuts[k], nearby, opt, found.data(), found_count, 32, nullptr, ignored) !=
+          cut_outcome::ill_conditioned) {
         break;
       }
     }

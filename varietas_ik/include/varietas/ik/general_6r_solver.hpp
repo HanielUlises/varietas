@@ -24,8 +24,9 @@
 // Of the cuts the formulation finds complete, the ones used are chosen by
 // trying them, since that is a question about floating point and not about the
 // arm. Each is run alone on poses of random configurations and ranked: first
-// by how often it misses the configuration that made the pose, then by its
-// number of roots, since a root that is no configuration costs Newton steps to
+// by how often it misses the configuration that made the pose, then by how
+// often it needs the fallback for coinciding roots, then by its number of
+// roots, since a root that is no configuration costs Newton steps to
 // reject, then by how close its eigenproblem lands before any Newton step. The
 // best is the first cut a query solves by. The backups, solved by only where
 // the first is badly conditioned, are the best ranked whose right side differs
@@ -102,6 +103,7 @@ inline six_r_kernel::data kernel_data(const general_6r_formulation& f,
 struct cut_trial {
   std::size_t cut = 0;
   std::size_t missed = 0;        // poses whose own configuration was not returned
+  std::size_t fallbacks = 0;     // poses the cut was not clean at, solved by way of a nudge
   double median_error = 0.0;     // of the elimination's nearest answer, before Newton
   double worst_error = 0.0;
 };
@@ -147,6 +149,15 @@ class general_6r_solver {
     std::stable_sort(ranked.begin(), ranked.end(), [&](const cut_trial& a, const cut_trial& b) {
       if (a.missed != b.missed) {
         return a.missed < b.missed;
+      }
+      // A cut that needs the fallback at many poses costs several solves at
+      // each: on a skewed wrist some cuts have roots that coincide at every
+      // pose. Counted in sixteenths of the poses, so that a pose or two does
+      // not outweigh the roots.
+      const std::size_t fa = 16 * a.fallbacks / configurations.size();
+      const std::size_t fb = 16 * b.fallbacks / configurations.size();
+      if (fa != fb) {
+        return fa < fb;
       }
       const std::size_t ra = s.formulation_.roots[a.cut];
       const std::size_t rb = s.formulation_.roots[b.cut];
@@ -209,8 +220,10 @@ class general_6r_solver {
         }
       }
       const double p[3] = {pose.t[0], pose.t[1], pose.t[2]};
+      six_r_kernel::report report;
       const int found = six_r_kernel::solve(d, p, r, out.data(), static_cast<int>(capacity),
-                                            options, raw.data());
+                                            options, raw.data(), &report);
+      t.fallbacks += report.perturbed ? 1 : 0;
       double nearest = 1e300;
       double nearest_raw = 1e300;
       for (int k = 0; k < found; ++k) {

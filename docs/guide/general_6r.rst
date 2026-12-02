@@ -141,8 +141,9 @@ columns are nearly dependent, on a set of poses of codimension one, the six
 combinations are ill determined and :math:`\Sigma` is nearly singular for
 every :math:`x`. On random poses that is a few in ten thousand. So the solver
 carries up to three cuts with different right sides, chosen by running every
-complete cut on 64 random poses, and a query that finds the first badly
-conditioned solves by the next as well.
+complete cut on 64 random poses and ranking them by misses, by how often they
+needed the fallback below, by roots and by error, and a query that finds the
+first badly conditioned solves by the next as well.
 
 **Symmetric and singular poses.** At the poses robots are commanded to, a tool
 pointing straight down say, several configurations often share the kept angle,
@@ -175,28 +176,31 @@ every configuration returned reaches its pose within :math:`2\times10^{-8}`.
      - 99th centile
      - median, symmetric
    * - general, no special shape
-     - 89 µs
-     - 123 µs
-     - 90 µs
+     - 92 µs
+     - 122 µs
+     - 91 µs
    * - Universal Robots shape
-     - 120 µs
-     - 165 µs
-     - 441 µs
+     - 121 µs
+     - 143 µs
+     - 414 µs
    * - industrial, spherical wrist
-     - 139 µs
-     - 281 µs
-     - 1062 µs
+     - 135 µs
+     - 313 µs
+     - 869 µs
    * - spherical wrist, skewed axes
-     - 231 µs
-     - 418 µs
-     - 238 µs
+     - 103 µs
+     - 126 µs
+     - 101 µs
 
-The skewed wrist's cuts all have roots that are no configuration, four at
-each of two tangents that do not change with the pose. They coincide, so every
-query takes the fallback, which is what doubles its cost; in practice that arm
-is split at its wrist instead. The symmetric poses of the other two special
-arms are mostly singular, and carrying configurations onto a curve is where
-their time goes.
+Every cut of the skewed wrist has roots that are no configuration, and on some
+of them they sit at tangents that do not change with the pose, four at each of
+two, where they coincide at every query and send it to the fallback. The trial
+runs that choose the cuts count how often each needs the fallback, so the
+solver leads with one whose extra roots never coincide. The symmetric poses of
+the other two special arms are mostly singular, and carrying configurations
+onto a curve is where their time goes; a pose whose roots coincide goes
+straight to a nudged pose rather than through the backup cuts, which would
+only see the same.
 
 Using it
 ========
