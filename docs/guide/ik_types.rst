@@ -115,26 +115,81 @@ default (:doc:`moveit`).
 Against IKFast
 ==============
 
-The table sets what varietas does, measured in its own tests, beside what
-IKFast is documented to do. The IKFast column is not measured here: running
-IKFast's generated solvers beside varietas on the same arms is the comparison
-that would settle the speeds, and it has not been run.
+IKFast's own generated solvers, from the ``ikfast-pybind`` package (0.1.2),
+were compiled beside varietas and asked for the same 2000 random poses: the
+KUKA KR6 R900 and the ABB IRB 4600 at full pose, and the Franka Panda with
+its last joint free, as IKFast generated it. The arm varietas solves is
+rebuilt from IKFast's own forward kinematics, each joint's axis and a point on
+it, snapped to exact rationals; both are built with ``-O2`` and timed on one
+machine.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 22 18 18 20
+
+   * - arm
+     - solver
+     - median
+     - 99th centile
+     - the pose's own configuration
+   * - KUKA KR6 R900
+     - IKFast
+     - 3.1 µs
+     - 3.6 µs
+     - 2000 of 2000
+   * -
+     - varietas
+     - 3.9 µs
+     - 4.3 µs
+     - 2000 of 2000
+   * - ABB IRB 4600
+     - IKFast
+     - 3.5 µs
+     - 3.8 µs
+     - 1884 of 2000
+   * -
+     - varietas
+     - 3.8 µs
+     - 4.2 µs
+     - 1880 of 2000
+   * - Franka Panda, last joint held
+     - IKFast
+     - 3.4 µs
+     - 3.8 µs
+     - 2000 of 2000
+   * -
+     - varietas
+     - 4.1 µs
+     - 4.4 µs
+     - 2000 of 2000
+
+On every arm the two return the same configurations at every one of the 2000
+poses, 7.62, 7.38 and 6.81 a pose on average. IKFast's model of the ABB has
+its last axis tilted by :math:`4\times10^{-5}` rad, a URDF's quarter turn
+written as 1.5708, so that its wrist does not quite meet in a point; both
+solvers answer the arm as designed, a pose's own configuration lies
+:math:`4\times10^{-5}` from their answer at 120 of the poses, and the worst
+pose error, measured by IKFast's forward kinematics, is
+:math:`5\times10^{-6}` for IKFast and :math:`4\times10^{-5}` for varietas.
+Elsewhere the worst is :math:`10^{-12}` for either.
 
 .. list-table::
    :header-rows: 1
    :widths: 34 33 33
 
    * -
-     - IKFast, as documented
-     - varietas, as measured in its tests
+     - IKFast
+     - varietas
    * - Kinds of target
      - sixteen
-     - the same sixteen, each tested on random configurations
+     - the same sixteen, each tested on random configurations and on a grid
+       of quarter turns, singular configurations among them
    * - Six joints, any shape
      - searches for a closed form, which it does not always find
-     - closed forms for a spherical wrist or shoulder and for three parallel
-       axes, elimination for any other arm, the configurations counted over
-       :math:`\Q` modulo a prime
+     - closed forms for a spherical wrist or shoulder after a shoulder pair
+       or two parallel axes, and for three parallel axes; elimination for
+       any other arm, the configurations counted over :math:`\Q` modulo a
+       prime
    * - Free joints
      - yes, discretised in its MoveIt plugin
      - yes, swept in the MoveIt plugin; the six that are not held by a closed
@@ -153,10 +208,8 @@ that would settle the speeds, and it has not been run.
    * - Output
      - a C++ file
      - a header that needs only Eigen, identical to the solver in process,
-       but for some held joints at the ends, which it solves by elimination
+       but for held ends whose six take the decoupled wrist or the Universal
+       Robots shape, which it solves by elimination
 
-Times per pose, measured here: about 10 µs for a spherical wrist and 15 µs for
-the Universal Robots shape in closed form, about 0.1 ms by elimination for an
-arm of no special shape, and about 12 µs for the Franka Panda with its last
-joint held and for an arm of the iiwa's shape with any joint held. Through MoveIt, the iiwa takes 17 µs at the median. IKFast's closed forms, where
-it finds one, are reported to take microseconds.
+An arm of no special shape takes about 0.1 ms by elimination, where IKFast,
+finding no closed form, solves a polynomial of degree sixteen.

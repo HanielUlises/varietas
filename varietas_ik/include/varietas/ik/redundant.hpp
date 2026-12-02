@@ -201,6 +201,20 @@ class redundant_solver {
       }
     }
     if (h.closed != 0) {
+      // Held at the ends only, the six keep their shape: their closed form
+      // prepared once, the held values moving only its base and tool.
+      std::size_t first = 0;
+      while (first < free_joints.size() && free_joints[first] == first) {
+        ++first;
+      }
+      bool ends = true;
+      for (std::size_t k = first; k < free_joints.size(); ++k) {
+        ends = ends && free_joints[k] >= first + 6;
+      }
+      if (ends) {
+        h.closed_first = static_cast<int>(first);
+        six_r_kernel::prepare_closed(h);
+      }
       return s;
     }
     // Held at the ends only, the six between keep their shape, and take a

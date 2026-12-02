@@ -105,7 +105,8 @@ Against the default solver
 ``compare_with_kdl``, built with the package's tests, loads this plugin and
 MoveIt's KDL plugin for the same group and asks both for the same 2000
 reachable poses from the same random seeds, KDL with a timeout of 50 ms, on
-the industrial arm, which the plugin splits at its wrist, on the arm of the
+the industrial arm, which the plugin solves in closed form for two parallel
+axes and a wrist, on the arm of the
 Universal Robots shape, which it solves in closed form, and on the KUKA iiwa,
 whose third joint it holds and sweeps, solving the other six in closed form
 for a shoulder pair and a wrist at each held value.
@@ -121,34 +122,34 @@ for a shoulder pair and a wrist at each held value.
      - worst position
    * - industrial, varietas
      - 100.0%
-     - 10.9 µs
-     - 16.4 µs
+     - 7.6 µs
+     - 14.3 µs
      - :math:`1.5\times10^{-14}` m
    * - industrial, KDL
-     - 98.3%
-     - 1265 µs
-     - 51 824 µs
-     - :math:`9.9\times10^{-6}` m
+     - 97.8%
+     - 1584 µs
+     - 51 482 µs
+     - :math:`9.8\times10^{-6}` m
    * - Universal Robots shape, varietas
      - 100.0%
-     - 17.0 µs
-     - 22.6 µs
+     - 16.8 µs
+     - 28.9 µs
      - :math:`2.1\times10^{-14}` m
    * - Universal Robots shape, KDL
-     - 99.5%
-     - 852 µs
-     - 31 660 µs
+     - 99.6%
+     - 970 µs
+     - 30 301 µs
      - :math:`1.0\times10^{-5}` m
    * - KUKA iiwa, varietas
      - 100.0%
-     - 16.6 µs
-     - 1637 µs
+     - 10.1 µs
+     - 1927 µs
      - :math:`9.0\times10^{-12}` m
    * - KUKA iiwa, KDL
      - 99.8%
-     - 333 µs
-     - 14 532 µs
-     - :math:`9.9\times10^{-6}` m
+     - 346 µs
+     - 14 249 µs
+     - :math:`1.0\times10^{-5}` m
 
 KDL iterates from the seed and stops at the first configuration it converges
 to, or at the timeout, which is where its 99th centile sits. The plugin

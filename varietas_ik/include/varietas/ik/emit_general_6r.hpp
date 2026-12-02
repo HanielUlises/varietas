@@ -100,7 +100,13 @@ inline std::string held_statements(const six_r_kernel::held_arm& h, const std::s
   if (h.closed_reversed) {
     out << "    " << name << ".closed_reversed = true;\n";
   }
+  if (h.closed_first >= 0) {
+    out << "    " << name << ".closed_first = " << h.closed_first << ";\n";
+  }
   out << data_statements(h.base, name + ".base");
+  if (h.closed != 0 && h.closed_first >= 0) {
+    out << "    ::varietas::ik::six_r_kernel::prepare_closed(" << name << ");\n";
+  }
   return out.str();
 }
 

@@ -5,6 +5,26 @@ Changelog
 Unreleased
 ==========
 
+.. rubric:: Measured against IKFast
+
+* IKFast's generated solvers for the KUKA KR6 R900, the ABB IRB 4600 and the
+  Franka Panda with its last joint held, compiled beside varietas on the same
+  2000 random poses, return the same configurations as varietas at every
+  pose; IKFast takes 3.1 to 3.5 µs a pose and varietas 3.8 to 4.1. The guide's
+  comparison (:doc:`guide/ik_types`) is now measured.
+* ``held_arm::closed_first`` and ``prepare_closed``: where the held joints are
+  all at the ends, the six's closed form is prepared once, the held values
+  moving only its base and tool, in process and in emitted headers alike. The
+  Panda with its last joint held takes 4.1 µs a pose, from 6.0.
+* Tests: every IK type is solved on a grid of quarter-turn configurations,
+  singular ones among them (``test_ik_types_grid``), and ``test_closed_grid``
+  runs the closed forms and the elimination on such grids, checking that every
+  answer reaches its pose and that regular configurations come back.
+* ``solve_typed`` has a last resort for targets on the workspace's boundary:
+  poses turned about the tool's direction for TranslationDirection5D and
+  Ray4D, then nudges of growing size with damped steps back, keeping only
+  configurations that strike. It solves the 20 grid targets left unsolved.
+
 .. rubric:: Closed forms in the kernel
 
 * ``six_r_kernel::solve_closed`` and ``closed_arm``: the closed forms with a
