@@ -41,21 +41,25 @@ class six_joint_solver {
                                                std::string* why = nullptr,
                                                const general_6r_solver_options& options = {}) {
     const chain<rational> folded = robot.fold_fixed_joints();
-    bool revolute = folded.joints().size() == 6 && folded.degrees_of_freedom() == 6;
+    bool moving = folded.joints().size() == 6 && folded.degrees_of_freedom() == 6;
+    bool revolute = true;
     for (const auto& j : folded.joints()) {
+      moving = moving && (j.type == joint_type::revolute || j.type == joint_type::prismatic);
       revolute = revolute && j.type == joint_type::revolute;
     }
-    if (!revolute) {
+    if (!moving) {
       if (why != nullptr) {
-        *why = "this solver is for six revolute joints";
+        *why = "this solver is for six moving joints";
       }
       return std::nullopt;
     }
 
     six_joint_solver s;
     s.arm_ = kernel_arm(folded);
-    std::string wrist_why;
-    s.wrist_ = build_wrist_solver(robot, &wrist_why);
+    std::string wrist_why = "a prismatic joint has no wrist to split at";
+    if (revolute) {
+      s.wrist_ = build_wrist_solver(robot, &wrist_why);
+    }
     if (s.wrist_) {
       s.route_ = route::wrist;
       return s;

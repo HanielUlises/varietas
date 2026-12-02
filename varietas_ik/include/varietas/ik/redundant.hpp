@@ -54,7 +54,9 @@ chain<Coeff> hold(const chain<Coeff>& folded, const std::vector<std::size_t>& fr
     if (at != free_joints.end()) {
       const auto& t = turns[static_cast<std::size_t>(at - free_joints.begin())];
       pending = pending * j.origin *
-                rigid_transform<Coeff>::rotation_only(rotation_about_axis(j.axis, t.c, t.s));
+                (j.type == joint_type::prismatic
+                     ? rigid_transform<Coeff>::translation_only(t.c * j.axis)
+                     : rigid_transform<Coeff>::rotation_only(rotation_about_axis(j.axis, t.c, t.s)));
       continue;
     }
     auto held = j;
@@ -78,9 +80,9 @@ class redundant_solver {
                                                const general_6r_solver_options& options = {}) {
     const chain<rational> folded = robot.fold_fixed_joints();
     const std::size_t n = folded.joints().size();
-    bool revolute = folded.degrees_of_freedom() == n;
+    bool moving = folded.degrees_of_freedom() == n;
     for (const auto& j : folded.joints()) {
-      revolute = revolute && j.type == joint_type::revolute;
+      moving = moving && (j.type == joint_type::revolute || j.type == joint_type::prismatic);
     }
     std::sort(free_joints.begin(), free_joints.end());
     free_joints.erase(std::unique(free_joints.begin(), free_joints.end()), free_joints.end());
@@ -90,8 +92,8 @@ class redundant_solver {
       }
       return std::nullopt;
     };
-    if (!revolute) {
-      return refuse("this solver is for revolute joints");
+    if (!moving) {
+      return refuse("this solver is for revolute and prismatic joints");
     }
     if (n < 7) {
       return refuse("an arm of six joints or fewer has no joints to hold");
@@ -140,6 +142,7 @@ class redundant_solver {
         h.translation[i][r] = j.origin.translation()[r].get_d();
         h.axis[i][r] = j.axis[r].get_d();
       }
+      h.prismatic[i] = j.type == joint_type::prismatic;
     }
     for (std::size_t r = 0; r < 3; ++r) {
       for (std::size_t c = 0; c < 3; ++c) {

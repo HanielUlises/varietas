@@ -66,6 +66,13 @@ struct joint_limits : detail::emitted_limits {
         continue;
       }
       double v = q[i];
+      if (!periodic.empty() && !periodic[i]) {
+        // A displacement: inside its range or not, with no turns to add.
+        if (v < lower[i] - slack || v > upper[i] + slack) {
+          return false;
+        }
+        continue;
+      }
       if (v < lower[i]) {
         v += turn * std::ceil((lower[i] - v - slack) / turn);
       } else if (v > upper[i]) {

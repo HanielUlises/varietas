@@ -52,6 +52,11 @@ inline std::string data_statements(const six_r_kernel::data& d, const std::strin
   }
   out << "    " << name << ".tool_rotation = " << double_array(d.tool_rotation) << ";\n"
       << "    " << name << ".tool_translation = " << double_array(d.tool_translation) << ";\n";
+  for (std::size_t i = 0; i < 6; ++i) {
+    if (d.prismatic[i]) {
+      out << "    " << name << ".prismatic[" << i << "] = true;\n";
+    }
+  }
   for (int c = 0; c < d.cut_count; ++c) {
     const six_r_kernel::cut& cut = d.cuts[c];
     const std::string at = "    " + name + ".cuts[" + std::to_string(c) + "].";
@@ -220,6 +225,9 @@ inline std::string emit_general_6r(const redundant_solver& solver, const chain<r
     out << "    h.rotation[" << i << "] = " << detail::double_array(h.rotation[i]) << ";\n"
         << "    h.translation[" << i << "] = " << detail::double_array(h.translation[i]) << ";\n"
         << "    h.axis[" << i << "] = " << detail::double_array(h.axis[i]) << ";\n";
+    if (h.prismatic[i]) {
+      out << "    h.prismatic[" << i << "] = true;\n";
+    }
   }
   out << "    h.tool_rotation = " << detail::double_array(h.tool_rotation) << ";\n"
       << "    h.tool_translation = " << detail::double_array(h.tool_translation) << ";\n";

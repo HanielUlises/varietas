@@ -361,6 +361,7 @@ Two negative results are worth as much as the positive one.
 | Six joints with a spherical wrist, full pose | complete |
 | Joint ranges in generated and runtime solvers | complete |
 | Six joints of any shape by elimination, full pose | complete, every configuration, a tenth of a millisecond a pose |
+| Prismatic joints in the elimination | complete, anywhere but the joint a cut removes |
 | More than six joints, some held (free joints) | complete, in process, as a header and in MoveIt |
 | MoveIt kinematics plugin | complete, six revolute joints or more |
 | Pose inverse kinematics at a given target | complete, to six joints |

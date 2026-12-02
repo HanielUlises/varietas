@@ -139,6 +139,8 @@ class VarietasKinematicsPlugin : public kinematics::KinematicsBase {
   // group_index_[k] is the position in the group's joint vector of the chain's
   // k-th joint.
   std::vector<std::size_t> group_index_;
+  // Whether the chain's k-th joint slides, its value a displacement.
+  std::vector<bool> prismatic_;
   std::vector<std::string> joint_names_;
   std::vector<std::string> link_names_;
 };

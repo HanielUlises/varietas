@@ -5,6 +5,16 @@ Changelog
 Unreleased
 ==========
 
+.. rubric:: Prismatic joints
+
+* The elimination takes prismatic joints, anywhere but the joint a cut
+  removes: a displacement is expanded on :math:`(d, d^2, 1)`, interpolated from
+  :math:`d = 1, 0, -1`, entered in :math:`\Sigma` as itself and read back as a
+  ratio. The Stanford arm and a general arm with a joint sliding along a skew
+  axis return the configuration that made the pose at every one of 1000 random
+  poses. Generated headers' ``fit`` and the MoveIt plugin leave a displacement
+  out of the turns they add, by a ``periodic`` flag on each joint's range.
+
 .. rubric:: Free joints
 
 * ``redundant_solver``, arms of more than six revolute joints with the joints

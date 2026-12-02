@@ -40,6 +40,9 @@ struct emitted_limits {
   std::vector<bool> limited;
   std::vector<double> lower;
   std::vector<double> upper;
+  // Whether a joint's value is an angle, which a whole turn leaves the same;
+  // a prismatic joint's displacement is not. Empty means every joint turns.
+  std::vector<bool> periodic;
 };
 
 template <class Coeff>
@@ -52,6 +55,7 @@ emitted_limits limits_of(const chain<Coeff>& robot) {
     out.limited.push_back(j.has_limits && std::isfinite(j.lower) && std::isfinite(j.upper));
     out.lower.push_back(j.lower);
     out.upper.push_back(j.upper);
+    out.periodic.push_back(j.type != joint_type::prismatic);
   }
   return out;
 }
@@ -90,6 +94,10 @@ inline std::string limits_members(const emitted_limits& limits, const std::strin
   for (std::size_t i = 0; i < n; ++i) {
     out << (limits.limited[i] ? double_literal(limits.upper[i]) : "0.0") << (i + 1 < n ? ", " : "");
   }
+  out << "};\n  static constexpr bool periodic[" << n << "] = {";
+  for (std::size_t i = 0; i < n; ++i) {
+    out << (limits.periodic.empty() || limits.periodic[i] ? "true" : "false") << (i + 1 < n ? ", " : "");
+  }
   out << "};\n"
       << "\n  // Moves each angle by whole turns into its joint's range. A solver returns\n"
       << "  // angles in (-pi, pi], and a range need not be that interval, so an angle\n"
@@ -101,6 +109,10 @@ inline std::string limits_members(const emitted_limits& limits, const std::strin
       << "    for (std::size_t i = 0; i < " << n << "; ++i) {\n"
       << "      if (!limited[i]) { continue; }\n"
       << "      double v = q[i];\n"
+      << "      if (!periodic[i]) {\n"
+      << "        if (v < lower[i] - slack || v > upper[i] + slack) { return false; }\n"
+      << "        continue;\n"
+      << "      }\n"
       << "      if (v < lower[i]) { v += turn * std::ceil((lower[i] - v - slack) / turn); }\n"
       << "      else if (v > upper[i]) { v -= turn * std::ceil((v - upper[i] - slack) / turn); }\n"
       << "      if (v < lower[i] - slack || v > upper[i] + slack) { return false; }\n"

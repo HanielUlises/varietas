@@ -75,6 +75,7 @@ inline six_r_kernel::data kernel_arm(const chain<rational>& folded) {
       d.translation[i][r] = o.translation()[r].get_d();
       d.axis[i][r] = joints[i].axis[r].get_d();
     }
+    d.prismatic[i] = joints[i].type == joint_type::prismatic;
   }
   for (std::size_t r = 0; r < 3; ++r) {
     for (std::size_t c = 0; c < 3; ++c) {
@@ -136,8 +137,16 @@ class general_6r_solver {
     std::uniform_real_distribution<double> angle(-3.14159265358979323846, 3.14159265358979323846);
     std::vector<std::array<double, 6>> configurations(options.trial_poses);
     for (auto& q : configurations) {
-      for (double& v : q) {
-        v = angle(random);
+      for (std::size_t i = 0; i < 6; ++i) {
+        const auto& j = s.formulation_.arm.joints()[i];
+        if (j.type == joint_type::prismatic) {
+          // Within the joint's range if it has one, else half a metre either way.
+          const double lo = j.has_limits ? j.lower : -0.5;
+          const double hi = j.has_limits ? j.upper : 0.5;
+          q[i] = lo + (hi - lo) * (0.5 + angle(random) / (2.0 * 3.14159265358979323846));
+        } else {
+          q[i] = angle(random);
+        }
       }
     }
 
@@ -230,8 +239,10 @@ class general_6r_solver {
         double far = 0.0;
         double far_raw = 0.0;
         for (int i = 0; i < 6; ++i) {
-          far = std::max(far, std::abs(six_r_kernel::wrap(out[k * 6 + i] - q[i])));
-          far_raw = std::max(far_raw, std::abs(six_r_kernel::wrap(raw[k * 6 + i] - q[i])));
+          const double gap = out[k * 6 + i] - q[i];
+          const double gap_raw = raw[k * 6 + i] - q[i];
+          far = std::max(far, std::abs(d.prismatic[i] ? gap : six_r_kernel::wrap(gap)));
+          far_raw = std::max(far_raw, std::abs(d.prismatic[i] ? gap_raw : six_r_kernel::wrap(gap_raw)));
         }
         nearest = std::min(nearest, far);
         nearest_raw = std::min(nearest_raw, far_raw);

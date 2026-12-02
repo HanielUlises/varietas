@@ -87,6 +87,11 @@ if(BUILD_TESTING)
   target_link_libraries(test_general_6r ${PROJECT_NAME})
   target_include_directories(test_general_6r PRIVATE test)
 
+  # Prismatic joints in the elimination.
+  ament_add_gtest(test_prismatic test/test_prismatic.cpp TIMEOUT 600)
+  target_link_libraries(test_prismatic ${PROJECT_NAME})
+  target_include_directories(test_prismatic PRIVATE test)
+
   # Seven joints, one held, as IKFast holds a free joint.
   ament_add_gtest(test_redundant test/test_redundant.cpp TIMEOUT 600)
   target_link_libraries(test_redundant ${PROJECT_NAME})

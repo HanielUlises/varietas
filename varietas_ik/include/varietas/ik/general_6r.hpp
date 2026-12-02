@@ -122,16 +122,23 @@ template <class Coeff>
 struct loop {
   std::array<rigid_transform<Coeff>, 6> origin;
   std::array<vector3<Coeff>, 6> axis;
+  // A prismatic joint slides along its axis by a displacement d, and enters
+  // the fourteen quantities with degree at most two, on the basis (d, d^2, 1)
+  // where a revolute joint has (cos, sin, 1).
+  std::array<bool, 6> prismatic{};
   rigid_transform<Coeff> tool;
 };
 
-// From a chain of exactly six revolute joints, folded.
+// From a chain of exactly six moving joints, folded.
 template <class Coeff>
 loop<Coeff> loop_of(const chain<Coeff>& folded, bool reversed) {
   using traits = coefficient_traits<Coeff>;
   VARIETAS_ASSERT(folded.joints().size() == 6);
   loop<Coeff> out;
   const auto& j = folded.joints();
+  for (std::size_t i = 0; i < 6; ++i) {
+    out.prismatic[i] = j[reversed ? 5 - i : i].type == joint_type::prismatic;
+  }
   if (!reversed) {
     for (std::size_t i = 0; i < 6; ++i) {
       out.origin[i] = j[i].origin;
@@ -227,8 +234,13 @@ inline std::vector<arrangement> all_arrangements() {
   return out;
 }
 
+// The placement and motion of loop joint i: turned to (c, s), or for a
+// prismatic joint slid by d = t.c.
 template <class Coeff>
 rigid_transform<Coeff> turned(const loop<Coeff>& l, std::size_t i, const turn<Coeff>& t) {
+  if (l.prismatic[i]) {
+    return l.origin[i] * rigid_transform<Coeff>::translation_only(t.c * l.axis[i]);
+  }
   return l.origin[i] * rigid_transform<Coeff>::rotation_only(rotation_about_axis(l.axis[i], t.c, t.s));
 }
 
@@ -284,13 +296,26 @@ std::array<Coeff, quantity_count> rhs_values(const loop<Coeff>& l, std::size_t s
   return quantities(g.translation(), g.rotation() * l.axis[stripped]);
 }
 
-// The coefficients on (c, s, 1) from values at 0, pi/2 and pi.
+// The coefficients on (c, s, 1) from values at 0, pi/2 and pi; for a prismatic
+// joint, on (d, d^2, 1) from values at d = 1, 0 and -1, which the same grid
+// gives, its cosines being 1, 0 and -1.
 template <class Coeff>
-std::array<Coeff, 3> interpolate(const Coeff& f0, const Coeff& f1, const Coeff& f2) {
+std::array<Coeff, 3> interpolate(const Coeff& f0, const Coeff& f1, const Coeff& f2,
+                                 bool prismatic = false) {
   using traits = coefficient_traits<Coeff>;
   const Coeff half = traits::inverse(traits::one() + traits::one());
   const Coeff k = half * (f0 + f2);
+  if (prismatic) {
+    return {half * (f0 - f2), k - f1, f1};
+  }
   return {half * (f0 - f2), f1 - k, k};
+}
+
+// The basis a joint's value is expanded on: (c, s, 1), or (d, d^2, 1).
+template <class Coeff>
+std::array<Coeff, 3> basis_of(const turn<Coeff>& t, bool prismatic) {
+  const Coeff one = coefficient_traits<Coeff>::one();
+  return prismatic ? std::array<Coeff, 3>{t.c, t.c * t.c, one} : std::array<Coeff, 3>{t.c, t.s, one};
 }
 
 // The left side as a tensor, lhs[((m * 3 + t) * 3 + a) * 3 + b], with t, a and
@@ -319,7 +344,9 @@ std::vector<Coeff> lhs_tensor(const loop<Coeff>& l, const arrangement& arr) {
       if (digit != 0) {
         continue;
       }
-      const auto c = interpolate(values[base], values[base + stride], values[base + 2 * stride]);
+      const bool prismatic = l.prismatic[arr.stripped - 3 + axis];
+      const auto c = interpolate(values[base], values[base + stride], values[base + 2 * stride],
+                                 prismatic);
       for (std::size_t d = 0; d < 3; ++d) {
         values[base + d * stride] = c[d];
       }
@@ -375,13 +402,14 @@ std::vector<Coeff> rhs_tensor(const loop<Coeff>& l, const arrangement& arr,
     for (std::size_t j = 0; j < 3; ++j) {
       const auto col = interpolate(values[(0 * 3 + j) * quantity_count + m],
                                    values[(1 * 3 + j) * quantity_count + m],
-                                   values[(2 * 3 + j) * quantity_count + m]);
+                                   values[(2 * 3 + j) * quantity_count + m],
+                                   l.prismatic[joints[0]]);
       for (std::size_t a = 0; a < 3; ++a) {
         c[a * 3 + j] = col[a];
       }
     }
     for (std::size_t a = 0; a < 3; ++a) {
-      const auto row = interpolate(c[a * 3], c[a * 3 + 1], c[a * 3 + 2]);
+      const auto row = interpolate(c[a * 3], c[a * 3 + 1], c[a * 3 + 2], l.prismatic[joints[1]]);
       for (std::size_t b = 0; b < 3; ++b) {
         out[m * 9 + a * 3 + b] = row[b];
       }
@@ -393,11 +421,11 @@ std::vector<Coeff> rhs_tensor(const loop<Coeff>& l, const arrangement& arr,
 // The left tensor evaluated at three turns, kept, multiplied, other.
 template <class Coeff>
 std::array<Coeff, quantity_count> evaluate_lhs(const std::vector<Coeff>& lhs,
-                                               const std::array<turn<Coeff>, 3>& t) {
-  const Coeff one = coefficient_traits<Coeff>::one();
+                                               const std::array<turn<Coeff>, 3>& t,
+                                               const std::array<bool, 3>& prismatic = {}) {
   std::array<std::array<Coeff, 3>, 3> u;
   for (std::size_t k = 0; k < 3; ++k) {
-    u[k] = {t[k].c, t[k].s, one};
+    u[k] = basis_of(t[k], prismatic[k]);
   }
   std::array<Coeff, quantity_count> out;
   for (std::size_t m = 0; m < quantity_count; ++m) {
@@ -417,10 +445,10 @@ std::array<Coeff, quantity_count> evaluate_lhs(const std::vector<Coeff>& lhs,
 // The right tensor evaluated at two turns, ascending.
 template <class Coeff>
 std::array<Coeff, quantity_count> evaluate_rhs(const std::vector<Coeff>& rhs,
-                                               const std::array<turn<Coeff>, 2>& t) {
-  const Coeff one = coefficient_traits<Coeff>::one();
-  const std::array<Coeff, 3> u0{t[0].c, t[0].s, one};
-  const std::array<Coeff, 3> u1{t[1].c, t[1].s, one};
+                                               const std::array<turn<Coeff>, 2>& t,
+                                               const std::array<bool, 2>& prismatic = {}) {
+  const std::array<Coeff, 3> u0 = basis_of(t[0], prismatic[0]);
+  const std::array<Coeff, 3> u1 = basis_of(t[1], prismatic[1]);
   std::array<Coeff, quantity_count> out;
   for (std::size_t m = 0; m < quantity_count; ++m) {
     Coeff v = coefficient_traits<Coeff>::zero();
@@ -501,15 +529,21 @@ std::vector<std::array<Coeff, quantity_count>> left_null_space(const std::vector
 // rows 6 to 11 are rows 0 to 5 multiplied by x_a.
 template <class Coeff>
 std::array<std::vector<Coeff>, 3> sigma(const std::vector<Coeff>& lhs, const std::vector<Coeff>& rhs,
-                                        const std::vector<std::array<Coeff, quantity_count>>& w) {
+                                        const std::vector<std::array<Coeff, quantity_count>>& w,
+                                        const std::array<bool, 3>& prismatic = {}) {
   using traits = coefficient_traits<Coeff>;
   VARIETAS_ASSERT(w.size() == 6);
   const Coeff zero = traits::zero();
   const Coeff one = traits::one();
   const Coeff two = one + one;
   const Coeff minus_one = traits::negate(one);
-  // c = 1 - x^2, s = 2x, 1 = 1 + x^2, all over 1 + x^2.
-  const Coeff half_angle[3][3] = {{one, zero, minus_one}, {zero, two, zero}, {one, zero, one}};
+  // c = 1 - x^2, s = 2x, 1 = 1 + x^2, all over 1 + x^2; and for a prismatic
+  // joint, whose variable is d itself, d = x, d^2 = x^2, 1 = 1.
+  const Coeff revolute_powers[3][3] = {{one, zero, minus_one}, {zero, two, zero}, {one, zero, one}};
+  const Coeff prismatic_powers[3][3] = {{zero, one, zero}, {zero, zero, one}, {one, zero, zero}};
+  const auto powers = [&](std::size_t joint, std::size_t basis, std::size_t power) -> const Coeff& {
+    return prismatic[joint] ? prismatic_powers[basis][power] : revolute_powers[basis][power];
+  };
 
   std::array<std::vector<Coeff>, 3> out;
   for (auto& m : out) {
@@ -540,7 +574,7 @@ std::array<std::vector<Coeff>, 3> sigma(const std::vector<Coeff>& lhs, const std
           for (std::size_t t = 0; t < 3; ++t) {
             for (std::size_t a = 0; a < 3; ++a) {
               for (std::size_t b = 0; b < 3; ++b) {
-                v = v + E[t][a][b] * half_angle[t][k] * half_angle[a][i] * half_angle[b][j];
+                v = v + E[t][a][b] * powers(0, t, k) * powers(1, a, i) * powers(2, b, j);
               }
             }
           }
@@ -660,14 +694,19 @@ std::vector<Coeff> strip_half_angle_factors(std::vector<Coeff> p, std::size_t* r
   return p;
 }
 
-// The pose of the arm at the given half-angle tangents.
+// The pose of the arm at the given half-angle tangents, or for a prismatic
+// joint, displacements.
 template <class Coeff>
 rigid_transform<Coeff> forward(const chain<Coeff>& folded, const std::array<Coeff, 6>& tangents) {
   rigid_transform<Coeff> m = rigid_transform<Coeff>::identity();
   for (std::size_t i = 0; i < 6; ++i) {
+    const auto& j = folded.joints()[i];
+    if (j.type == joint_type::prismatic) {
+      m = m * j.origin * rigid_transform<Coeff>::translation_only(tangents[i] * j.axis);
+      continue;
+    }
     const auto t = turn_of_tangent(tangents[i]);
-    m = m * folded.joints()[i].origin *
-        rigid_transform<Coeff>::rotation_only(rotation_about_axis(folded.joints()[i].axis, t.c, t.s));
+    m = m * j.origin * rigid_transform<Coeff>::rotation_only(rotation_about_axis(j.axis, t.c, t.s));
   }
   return m * folded.tool();
 }
@@ -686,18 +725,23 @@ std::size_t root_count(const loop<Coeff>& l, const arrangement& arr,
   if (w.size() != 6) {
     return degenerate;
   }
-  const auto det = determinant_polynomial(sigma(lhs, rhs, w));
+  const auto kept = arr.lhs_joints();
+  const std::array<bool, 3> prismatic{l.prismatic[kept[0]], l.prismatic[kept[1]],
+                                      l.prismatic[kept[2]]};
+  const auto det = determinant_polynomial(sigma(lhs, rhs, w, prismatic));
   if (det.empty()) {
     return degenerate;
   }
-  return strip_half_angle_factors(det).size() - 1;
+  // The factors 1 + x^2 are the half-angle substitution's, and only a
+  // revolute kept joint has them.
+  return prismatic[0] ? det.size() - 1 : strip_half_angle_factors(det).size() - 1;
 }
 
 }  // namespace six_r
 
 enum class general_6r_status {
   ok,
-  // Not six actuated joints, all revolute.
+  // Not six moving joints, or none of them revolute.
   wrong_joints,
   // The configurations at a general pose are not finite in number: two joints
   // that only ever move together, say.
@@ -712,7 +756,7 @@ inline const char* to_string(general_6r_status status) {
     case general_6r_status::ok:
       return "ok";
     case general_6r_status::wrong_joints:
-      return "the elimination is for six revolute joints";
+      return "the elimination is for six moving joints, at least one revolute";
     case general_6r_status::not_finitely_many:
       return "the arm reaches a general pose in infinitely many configurations";
     case general_6r_status::every_arrangement_degenerate:
@@ -790,11 +834,14 @@ inline general_6r_formulation formulate_general_6r(const chain<rational>& robot,
     result.status = general_6r_status::wrong_joints;
     return result;
   }
+  std::size_t revolute = 0;
   for (const auto& j : folded.joints()) {
-    if (j.type != joint_type::revolute) {
-      result.status = general_6r_status::wrong_joints;
-      return result;
-    }
+    revolute += j.type == joint_type::revolute ? 1 : 0;
+  }
+  if (revolute == 0) {
+    // Every cut removes a revolute joint, by its fixed axis.
+    result.status = general_6r_status::wrong_joints;
+    return result;
   }
 
   residue::select(options.prime);
@@ -825,6 +872,9 @@ inline general_6r_formulation formulate_general_6r(const chain<rational>& robot,
   std::vector<candidate> complete;
   for (const auto& arr : six_r::all_arrangements()) {
     const auto l = six_r::loop_of(image, arr.reversed);
+    if (l.prismatic[arr.stripped]) {
+      continue;  // the joint removed must fix a point on its axis
+    }
     const std::size_t first = six_r::root_count(l, arr, six_r::loop_pose(poses[0], arr.reversed));
     if (first == six_r::degenerate || first < result.configurations) {
       continue;

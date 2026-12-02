@@ -9,6 +9,7 @@ namespace varietas_test {
 
 using varietas::chain;
 using varietas::rational;
+using varietas::prismatic_joint;
 using varietas::revolute_joint;
 using varietas::rigid_transform;
 using varietas::vector3;
@@ -325,6 +326,39 @@ inline chain<rational> general_seven() {
       robot.add_joint(revolute_joint<rational>("g3b", vector3<rational>(r(6, 7), r(-2, 7), r(3, 7)),
                                                at(r(1, 20), r(1, 10), r(3, 20))));
     }
+  }
+  robot.set_tool(six.tool());
+  return robot;
+}
+
+// The Stanford arm: a base about z, a shoulder about y offset from it, a boom
+// that slides, and a spherical wrist at the boom's end. Two revolute joints
+// and a prismatic one place the wrist centre.
+inline chain<rational> stanford_arm() {
+  const auto I = rigid_transform<rational>::identity();
+  const auto r = [](long n, long d) { return varietas::make_rational(n, d); };
+  chain<rational> robot("stanford_rrprrr");
+  robot.add_joint(revolute_joint<rational>("s1", vector3<rational>::unit(2), at(nil(), nil(), r(2, 5))));
+  robot.add_joint(revolute_joint<rational>("s2", vector3<rational>::unit(1), at(nil(), r(3, 20), nil())));
+  robot.add_joint(prismatic_joint<rational>("s3", vector3<rational>::unit(0), at(r(1, 5), nil(), nil())));
+  robot.add_joint(revolute_joint<rational>("s4", vector3<rational>::unit(0), I));
+  robot.add_joint(revolute_joint<rational>("s5", vector3<rational>::unit(1), I));
+  robot.add_joint(revolute_joint<rational>("s6", vector3<rational>::unit(0), I));
+  robot.set_tool(at(r(1, 10), nil(), nil()));
+  return robot;
+}
+
+// The general arm with its third joint sliding along its skew axis instead of
+// turning about it.
+inline chain<rational> general_prismatic_six() {
+  const chain<rational> six = general_six();
+  chain<rational> robot("general_rrprrr");
+  for (std::size_t i = 0; i < six.joints().size(); ++i) {
+    auto j = six.joints()[i];
+    if (i == 2) {
+      j.type = varietas::joint_type::prismatic;
+    }
+    robot.add_joint(j);
   }
   robot.set_tool(six.tool());
   return robot;

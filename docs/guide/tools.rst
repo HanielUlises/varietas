@@ -71,8 +71,9 @@ than approximated silently. See :doc:`../theory/exactness`.
        configurations as joint angles. Takes neither ``--decouple`` nor
        ``--coords``. See :doc:`spherical_wrist`.
    * - ``--elimination``
-     - Six revolute joints of any shape, an arm of the Universal Robots shape
-       or one with no special structure. Writes a solver for the full pose by
+     - Six joints of any shape, an arm of the Universal Robots shape, one with
+       no special structure, or one with prismatic joints, as long as one
+       turns. Writes a solver for the full pose by
        elimination, returning every configuration, up to sixteen, as joint
        angles; the header carries its own kernel and needs only Eigen. Takes
        none of ``--wrist``, ``--decouple``, ``--reconstruct`` and ``--coords``.

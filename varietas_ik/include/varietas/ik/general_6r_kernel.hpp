@@ -75,6 +75,9 @@ struct data {
   std::array<std::array<double, 3>, 6> axis{};
   std::array<double, 9> tool_rotation{};
   std::array<double, 3> tool_translation{};
+  // Which joints slide rather than turn. A prismatic joint's value is a
+  // displacement along its axis, expanded on (d, d^2, 1).
+  std::array<bool, 6> prismatic{};
 
   std::array<cut, max_cuts> cuts{};
   int cut_count = 1;
@@ -101,10 +104,20 @@ inline matrix3 rotation_about(const vector3& u, double c, double s) {
 struct loop {
   std::array<motion, 6> origin;
   std::array<vector3, 6> axis;
+  std::array<bool, 6> prismatic{};
   motion tool;
 
+  // Joint i turned to (c, s), or for a prismatic joint slid by c.
   motion turned(int i, double c, double s) const {
+    if (prismatic[i]) {
+      return origin[i] * motion{matrix3::Identity(), c * axis[i]};
+    }
     return origin[i] * motion{rotation_about(axis[i], c, s), vector3::Zero()};
+  }
+
+  // Joint i at its value: an angle, or a displacement.
+  motion at(int i, double value) const {
+    return prismatic[i] ? turned(i, value, 0.0) : turned(i, std::cos(value), std::sin(value));
   }
 };
 
@@ -117,6 +130,9 @@ inline loop loop_of(const data& d, bool reversed) {
   }
   const motion tool{to_matrix(d.tool_rotation), to_vector(d.tool_translation)};
   loop l;
+  for (int i = 0; i < 6; ++i) {
+    l.prismatic[i] = d.prismatic[reversed ? 5 - i : i];
+  }
   if (!reversed) {
     l.origin = o;
     l.axis = a;
@@ -178,18 +194,19 @@ inline rhs_matrix rhs_tensor(const cut& c, const loop& l, const motion& pose) {
                       : rhs_values(l, c.stripped, pose, {gi, gj});
     }
   }
-  // From values at 0, pi/2, pi to coefficients on (c, s, 1).
+  // From values at 0, pi/2, pi to coefficients on (c, s, 1); for a prismatic
+  // joint, from values at 1, 0, -1 to coefficients on (d, d^2, 1).
   const auto interpolate = [](const quantities& f0, const quantities& f1, const quantities& f2,
-                              std::array<quantities, 3>& out) {
+                              std::array<quantities, 3>& out, bool prismatic) {
     const quantities k = 0.5 * (f0 + f2);
     out[0] = 0.5 * (f0 - f2);
-    out[1] = f1 - k;
-    out[2] = k;
+    out[1] = prismatic ? quantities(k - f1) : quantities(f1 - k);
+    out[2] = prismatic ? f1 : k;
   };
   std::array<std::array<quantities, 3>, 3> coefficients;  // [a][j]
   for (int j = 0; j < 3; ++j) {
     std::array<quantities, 3> column;
-    interpolate(v[0][j], v[1][j], v[2][j], column);
+    interpolate(v[0][j], v[1][j], v[2][j], column, l.prismatic[c.rhs[0]]);
     for (int a = 0; a < 3; ++a) {
       coefficients[a][j] = column[a];
     }
@@ -197,7 +214,8 @@ inline rhs_matrix rhs_tensor(const cut& c, const loop& l, const motion& pose) {
   rhs_matrix out;
   for (int a = 0; a < 3; ++a) {
     std::array<quantities, 3> row;
-    interpolate(coefficients[a][0], coefficients[a][1], coefficients[a][2], row);
+    interpolate(coefficients[a][0], coefficients[a][1], coefficients[a][2], row,
+                l.prismatic[c.rhs[1]]);
     for (int b = 0; b < 3; ++b) {
       out.col(a * 3 + b) = row[b];
     }
@@ -234,31 +252,32 @@ inline void compute_lhs(const data& d, cut& c) {
       }
     }
   }
-  const auto interpolate = [](quantities& f0, quantities& f1, quantities& f2) {
+  const auto interpolate = [](quantities& f0, quantities& f1, quantities& f2, bool prismatic) {
     const quantities k = 0.5 * (f0 + f2);
-    const quantities cs = 0.5 * (f0 - f2);
-    const quantities sn = f1 - k;
-    f0 = cs;
-    f1 = sn;
-    f2 = k;
+    const quantities odd = 0.5 * (f0 - f2);
+    const quantities even = prismatic ? quantities(k - f1) : quantities(f1 - k);
+    const quantities constant = prismatic ? f1 : k;
+    f0 = odd;
+    f1 = even;
+    f2 = constant;
   };
+  const int first = c.stripped - 3;
   for (int j = 0; j < 3; ++j) {
     for (int k = 0; k < 3; ++k) {
-      interpolate(v[0][j][k], v[1][j][k], v[2][j][k]);
+      interpolate(v[0][j][k], v[1][j][k], v[2][j][k], l.prismatic[first]);
     }
   }
   for (int i = 0; i < 3; ++i) {
     for (int k = 0; k < 3; ++k) {
-      interpolate(v[i][0][k], v[i][1][k], v[i][2][k]);
+      interpolate(v[i][0][k], v[i][1][k], v[i][2][k], l.prismatic[first + 1]);
     }
   }
   for (int i = 0; i < 3; ++i) {
     for (int j = 0; j < 3; ++j) {
-      interpolate(v[i][j][0], v[i][j][1], v[i][j][2]);
+      interpolate(v[i][j][0], v[i][j][1], v[i][j][2], l.prismatic[first + 2]);
     }
   }
   // From loop order to kept, multiplied, other.
-  const int first = c.stripped - 3;
   std::array<int, 3> index{};
   for (int m = 0; m < 14; ++m) {
     for (int t = 0; t < 3; ++t) {
@@ -296,8 +315,15 @@ using sigma_matrix = Eigen::Matrix<double, 12, 12>;
 // side's nonconstant columns. Each row is scaled to unit size, which changes
 // neither the roots nor the kernel.
 inline std::array<sigma_matrix, 3> sigma(const cut& c, const rhs_matrix& rhs,
-                                         const Eigen::Matrix<double, 6, 14>& w) {
-  static constexpr double half_angle[3][3] = {{1.0, 0.0, -1.0}, {0.0, 2.0, 0.0}, {1.0, 0.0, 1.0}};
+                                         const Eigen::Matrix<double, 6, 14>& w,
+                                         const std::array<bool, 3>& prismatic = {}) {
+  // c = 1 - x^2, s = 2x, 1 = 1 + x^2, over 1 + x^2; for a prismatic joint,
+  // whose variable is d itself, d = x, d^2 = x^2, 1 = 1.
+  static constexpr double revolute_powers[3][3] = {{1.0, 0.0, -1.0}, {0.0, 2.0, 0.0}, {1.0, 0.0, 1.0}};
+  static constexpr double prismatic_powers[3][3] = {{0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}, {1.0, 0.0, 0.0}};
+  const auto powers = [&](int joint, int basis, int power) {
+    return prismatic[joint] ? prismatic_powers[basis][power] : revolute_powers[basis][power];
+  };
   std::array<sigma_matrix, 3> s;
   for (auto& m : s) {
     m.setZero();
@@ -326,7 +352,7 @@ inline std::array<sigma_matrix, 3> sigma(const cut& c, const rhs_matrix& rhs,
           for (int t = 0; t < 3; ++t) {
             for (int a = 0; a < 3; ++a) {
               for (int b = 0; b < 3; ++b) {
-                v += E[t][a][b] * half_angle[t][k] * half_angle[a][i] * half_angle[b][j];
+                v += E[t][a][b] * powers(0, t, k) * powers(1, a, i) * powers(2, b, j);
               }
             }
           }
@@ -359,12 +385,17 @@ inline motion forward(const data& d, const double* q, Eigen::Matrix<double, 6, 6
     const vector3 a = to_vector(d.axis[i]);
     origin[i] = m.t;
     axis[i] = m.r * a;
-    m = m * motion{rotation_about(a, std::cos(q[i]), std::sin(q[i])), vector3::Zero()};
+    m = m * (d.prismatic[i] ? motion{matrix3::Identity(), q[i] * a}
+                            : motion{rotation_about(a, std::cos(q[i]), std::sin(q[i])), vector3::Zero()});
   }
   m = m * motion{to_matrix(d.tool_rotation), to_vector(d.tool_translation)};
   if (jacobian != nullptr) {
     for (int i = 0; i < 6; ++i) {
-      jacobian->col(i) << axis[i].cross(m.t - origin[i]), axis[i];
+      if (d.prismatic[i]) {
+        jacobian->col(i) << axis[i], vector3::Zero();
+      } else {
+        jacobian->col(i) << axis[i].cross(m.t - origin[i]), axis[i];
+      }
     }
   }
   return m;
@@ -526,15 +557,17 @@ inline bool refine_damped(const data& d, const motion& target, const options& op
 }
 
 // Appends q to out unless a configuration within rounding of it is there.
-inline bool append_new(double* q, double* out, int& written) {
+// Angles are wrapped into (-pi, pi]; displacements are not.
+inline bool append_new(const data& d, double* q, double* out, int& written) {
   constexpr double pi = 3.14159265358979323846;
   for (int i = 0; i < 6; ++i) {
-    q[i] = wrap(q[i]);
+    q[i] = d.prismatic[i] ? q[i] : wrap(q[i]);
   }
   for (int seen = 0; seen < written; ++seen) {
     double far = 0.0;
     for (int i = 0; i < 6; ++i) {
-      far = std::max(far, std::abs(wrap(out[seen * 6 + i] - q[i])));
+      const double gap = out[seen * 6 + i] - q[i];
+      far = std::max(far, std::abs(d.prismatic[i] ? gap : wrap(gap)));
     }
     if (far < 1e-6 * pi) {
       return false;
@@ -570,7 +603,9 @@ inline cut_outcome solve_cut(const data& d, const cut& c, const motion& target, 
   const Eigen::ColPivHouseholderQR<Eigen::Matrix<double, 14, 8>> qr(rhs.leftCols<8>());
   const Eigen::Matrix<double, 14, 14> q = qr.householderQ();
   const Eigen::Matrix<double, 6, 14> w = q.rightCols<6>().transpose();
-  const auto s = sigma(c, rhs, w);
+  const std::array<bool, 3> slides{l.prismatic[c.kept[0]], l.prismatic[c.kept[1]],
+                                   l.prismatic[c.kept[2]]};
+  const auto s = sigma(c, rhs, w, slides);
   const double r_first = std::abs(qr.matrixQR()(0, 0));
   r.columns = r_first > 0.0 ? std::abs(qr.matrixQR()(7, 7)) / r_first : 0.0;
 
@@ -684,7 +719,9 @@ inline cut_outcome solve_cut(const data& d, const cut& c, const motion& target, 
     // Each of the other two tangents is a ratio of monomials one power
     // apart; take the pair largest in size, as an angle, so that a joint at
     // pi is a zero denominator rather than an infinite tangent.
+    // A prismatic joint's value is the ratio itself.
     const auto angle_from = [&](bool first) {
+      const bool prismatic = slides[first ? 1 : 2];
       double num = 0.0, den = 0.0, size = -1.0;
       for (int i = 0; i < (first ? 3 : 4); ++i) {
         for (int j = 0; j < (first ? 3 : 2); ++j) {
@@ -697,12 +734,17 @@ inline cut_outcome solve_cut(const data& d, const cut& c, const motion& target, 
           }
         }
       }
-      return 2.0 * std::atan2(num, den);
+      return prismatic ? num / den : 2.0 * std::atan2(num, den);
     };
     std::array<double, 6> loop_q{};
     // tan(q/2) = (y + tau) / (1 - tau y), as an angle, so that q = pi is a
     // zero denominator and nothing worse.
-    loop_q[c.kept[0]] = 2.0 * std::atan2(yr + tau, 1.0 - tau * yr);
+    loop_q[c.kept[0]] = slides[0] ? (yr + tau) / (1.0 - tau * yr)
+                                  : 2.0 * std::atan2(yr + tau, 1.0 - tau * yr);
+    if (!std::isfinite(loop_q[c.kept[0]]) || !std::isfinite(loop_q[c.kept[1]]) ||
+        !std::isfinite(loop_q[c.kept[2]])) {
+      return false;  // a displacement at infinity
+    }
     loop_q[c.kept[1]] = angle_from(true);
     loop_q[c.kept[2]] = angle_from(false);
 
@@ -711,22 +753,25 @@ inline cut_outcome solve_cut(const data& d, const cut& c, const motion& target, 
     std::array<std::array<double, 3>, 3> u;
     for (int j = 0; j < 3; ++j) {
       const double t = loop_q[c.kept[j]];
-      u[j] = {std::cos(t), std::sin(t), 1.0};
+      u[j] = slides[j] ? std::array<double, 3>{t, t * t, 1.0}
+                       : std::array<double, 3>{std::cos(t), std::sin(t), 1.0};
     }
     const quantities rhs_side = evaluate_lhs(c, u) - rhs.col(8);
     const Eigen::Matrix<double, 8, 1> products = qr.solve(rhs_side);
-    loop_q[c.rhs[0]] = std::atan2(products[5], products[2]);
-    loop_q[c.rhs[1]] = std::atan2(products[7], products[6]);
+    // (c1, s1) at the products with the second joint's constant, (c2, s2) at
+    // those with the first's; a displacement is its own coefficient there.
+    loop_q[c.rhs[0]] = l.prismatic[c.rhs[0]] ? products[2] : std::atan2(products[5], products[2]);
+    loop_q[c.rhs[1]] = l.prismatic[c.rhs[1]] ? products[6] : std::atan2(products[7], products[6]);
 
     // The removed joint, from the loop: O0 R0 ... O5 R5 Tool P^-1 = I.
     motion before;
     for (int i = 0; i < c.stripped; ++i) {
-      before = before * l.turned(i, std::cos(loop_q[i]), std::sin(loop_q[i]));
+      before = before * l.at(i, loop_q[i]);
     }
     before = before * l.origin[c.stripped];
     motion after;
     for (int i = c.stripped + 1; i < 6; ++i) {
-      after = after * l.turned(i, std::cos(loop_q[i]), std::sin(loop_q[i]));
+      after = after * l.at(i, loop_q[i]);
     }
     after = after * l.tool * pose.inverse();
     const matrix3 turn = (before.inverse() * after.inverse()).r;
@@ -740,7 +785,7 @@ inline cut_outcome solve_cut(const data& d, const cut& c, const motion& target, 
     }
     if (unrefined != nullptr) {
       for (int i = 0; i < 6; ++i) {
-        unrefined[written * 6 + i] = wrap(qv[i]);
+        unrefined[written * 6 + i] = d.prismatic[i] ? qv[i] : wrap(qv[i]);
       }
     }
 
@@ -751,7 +796,7 @@ inline cut_outcome solve_cut(const data& d, const cut& c, const motion& target, 
       }
       return false;  // not a configuration: a root some cuts have beyond them
     }
-    return append_new(qv, out, written);
+    return append_new(d, qv, out, written);
   };
 
   for (int first = 0; first < real_count && written < capacity;) {
@@ -942,7 +987,7 @@ inline int solve(const data& d, const double* position, const double* rotation, 
       double q[6];
       std::copy(found.begin() + 6 * k, found.begin() + 6 * k + 6, q);
       if (refine_damped(d, target, opt, tol_p, q, opt.singular_steps)) {
-        append_new(q, out, written);
+        append_new(d, q, out, written);
       }
     }
     if (written > before) {
@@ -959,7 +1004,7 @@ inline int solve(const data& d, const double* position, const double* rotation, 
       double q[6];
       std::copy(kept.q.begin() + 6 * k, kept.q.begin() + 6 * k + 6, q);
       if (refine_damped(d, target, opt, tol_p, q, opt.singular_steps)) {
-        append_new(q, out, written);
+        append_new(d, q, out, written);
       }
     }
   }
@@ -979,6 +1024,7 @@ struct held_arm {
   std::array<std::array<double, 3>, max_joints> axis{};
   std::array<double, 9> tool_rotation{};
   std::array<double, 3> tool_translation{};
+  std::array<bool, max_joints> prismatic{};
   int free_count = 1;
   std::array<int, max_joints - 6> free{};  // ascending
   data base;
@@ -1006,9 +1052,13 @@ inline data hold(const held_arm& h, const double* free_values) {
     if (is_held(h, i)) {
       const double v = free_values[held++];
       pending = pending * origin *
-                motion{rotation_about(to_vector(h.axis[i]), std::cos(v), std::sin(v)), vector3::Zero()};
+                (h.prismatic[i]
+                     ? motion{matrix3::Identity(), v * to_vector(h.axis[i])}
+                     : motion{rotation_about(to_vector(h.axis[i]), std::cos(v), std::sin(v)),
+                              vector3::Zero()});
       continue;
     }
+    d.prismatic[next] = h.prismatic[i];
     const motion placed = pending * origin;
     for (int r = 0; r < 3; ++r) {
       for (int c = 0; c < 3; ++c) {
@@ -1049,7 +1099,12 @@ inline int solve_held(const held_arm& h, const double* free_values, const double
     int next = 0;
     int held = 0;
     for (int i = 0; i < h.joints; ++i) {
-      row[i] = is_held(h, i) ? wrap(free_values[held++]) : six[6 * k + next++];
+      if (is_held(h, i)) {
+        const double v = free_values[held++];
+        row[i] = h.prismatic[i] ? v : wrap(v);
+      } else {
+        row[i] = six[6 * k + next++];
+      }
     }
   }
   return written;

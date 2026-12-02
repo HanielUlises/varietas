@@ -231,6 +231,26 @@ returns, to the last bit, which the tests check.
 In MoveIt, the plugin (:doc:`moveit`) takes this route by itself for an arm
 without a wrist centre.
 
+Prismatic joints
+================
+
+A joint that slides by a displacement :math:`d` along its axis enters the
+fourteen quantities with degree at most two, by the same identity that bounds a
+turning joint's: :math:`p` and :math:`p\cdot l` are linear in :math:`d`,
+:math:`p\cdot p` quadratic, and :math:`(p\cdot p)\,l - 2(p\cdot l)\,p`
+quadratic once the cubic terms cancel. So it is expanded on
+:math:`(d, d^2, 1)` where a turning joint has :math:`(\cos, \sin, 1)`,
+interpolated from its values at :math:`d = 1, 0, -1`, which the same grid gives
+since the cosines at :math:`0, \pi/2, \pi` are :math:`1, 0, -1`; it enters
+:math:`\Sigma` as :math:`d` itself rather than a half-angle tangent, without
+the factors :math:`1 + x^2`; and it is read back as a ratio rather than an
+angle. The joint a cut removes must turn, since it is a fixed point on its axis
+that removes it. The Stanford arm, two turning joints and a sliding boom before
+a spherical wrist, and a general arm with a joint sliding along a skew axis
+each return the configuration that made the pose at every one of 1000 random
+poses. Joint ranges treat a displacement as a displacement, with no whole turns
+to add.
+
 More than six joints
 ====================
 

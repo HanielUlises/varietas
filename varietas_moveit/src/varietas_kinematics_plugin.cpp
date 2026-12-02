@@ -150,6 +150,7 @@ bool VarietasKinematicsPlugin::initialize(const rclcpp::Node::SharedPtr& node,
   const auto bounds = group_->getActiveJointModelsBounds();
   limits_ = varietas::ik::joint_limits{};
   group_index_.clear();
+  prismatic_.clear();
   for (const auto& j : folded.joints()) {
     if (!j.is_actuated()) {
       continue;
@@ -164,6 +165,7 @@ bool VarietasKinematicsPlugin::initialize(const rclcpp::Node::SharedPtr& node,
     }
     const auto index = static_cast<std::size_t>(it - group_names.begin());
     group_index_.push_back(index);
+    prismatic_.push_back(j.type == varietas::joint_type::prismatic);
     const auto& variable = bounds[index]->front();
     limits_.limited.push_back(variable.position_bounded_);
     limits_.lower.push_back(variable.min_position_);
@@ -262,6 +264,15 @@ std::vector<std::vector<double>> VarietasKinematicsPlugin::solve_all_held(
       const std::size_t g = group_index_[c];
       const double angle = raw[static_cast<std::size_t>(k) * n + c];
       const double near = g < seed.size() ? seed[g] : 0.0;
+      if (prismatic_[c]) {
+        // A displacement: inside its range or not, with no turns to add.
+        if (limits_.limited[c] && (angle < limits_.lower[c] - 1e-9 || angle > limits_.upper[c] + 1e-9)) {
+          reachable = false;
+          break;
+        }
+        configuration[g] = angle;
+        continue;
+      }
       // Of the angle's representatives a whole turn apart, the one inside the
       // range nearest the seed, so that a joint that can reach an angle two
       // ways is not sent round a full turn to get there.
