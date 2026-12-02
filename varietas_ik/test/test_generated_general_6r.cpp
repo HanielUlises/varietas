@@ -1,0 +1,120 @@
+// Six-joint headers written at build time, compiled as ordinary source.
+//
+// The generated headers are included before anything else, so that one which
+// needed more than Eigen and the standard library would not compile; and two
+// are included together, so that one which carried its own copy of the kernel
+// rather than sharing one would not either. Then the claim is that a header
+// is the solver in process: at every pose the same configurations, to the
+// last bit, since it holds the same doubles and does the same arithmetic. And
+// a header's joint ranges are kept: what solve_within_limits returns is inside
+// them and reaches the pose, and a configuration inside them is returned.
+
+#include "general_6r_ik.hpp"
+#include "ur_6r_ik.hpp"
+
+#include <array>
+#include <cmath>
+#include <cstring>
+#include <random>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "varietas/ik/general_6r_solver.hpp"
+#include "varietas/kinematics/evaluate.hpp"
+
+#include "arms.hpp"
+
+namespace {
+
+constexpr double pi = 3.14159265358979323846;
+
+struct pose {
+  double position[3];
+  double rotation[9];
+};
+
+pose pose_of(const varietas::chain<double>& arm, const std::vector<double>& q) {
+  const auto t = varietas::forward_kinematics(arm, q);
+  pose p{};
+  for (int i = 0; i < 3; ++i) {
+    p.position[i] = t.translation()[i];
+    for (int j = 0; j < 3; ++j) {
+      p.rotation[3 * i + j] = t.rotation()(i, j);
+    }
+  }
+  return p;
+}
+
+template <class Header>
+void is_the_solver_in_process(const varietas::chain<varietas::rational>& robot) {
+  std::string why;
+  const auto solver = varietas::ik::general_6r_solver::build(robot, &why);
+  ASSERT_TRUE(solver.has_value()) << why;
+  ASSERT_EQ(Header::max_configurations, solver->max_configurations());
+  const auto arm = varietas::chain_cast<double>(robot);
+  std::mt19937 random(31);
+  std::uniform_real_distribution<double> angle(-pi, pi);
+  const int capacity = static_cast<int>(Header::max_configurations);
+  std::vector<double> a(capacity * 6), b(capacity * 6);
+  for (int trial = 0; trial < 1000; ++trial) {
+    std::vector<double> q(6);
+    for (double& v : q) {
+      v = angle(random);
+    }
+    const pose target = pose_of(arm, q);
+    const int from_header = Header::solve(target.position, target.rotation, a.data(), capacity);
+    const int in_process = solver->solve(target.position, target.rotation, b.data(), capacity);
+    ASSERT_EQ(from_header, in_process);
+    ASSERT_EQ(std::memcmp(a.data(), b.data(), sizeof(double) * 6 * from_header), 0);
+  }
+}
+
+TEST(GeneratedGeneralSixR, IsTheSolverInProcessOnAGeneralArm) {
+  is_the_solver_in_process<varietas_generated::general_ik>(varietas_test::general_six());
+}
+
+TEST(GeneratedGeneralSixR, IsTheSolverInProcessOnAnArmOfUniversalRobotsShape) {
+  is_the_solver_in_process<varietas_generated::ur_ik>(varietas_test::ur_style_six_limited());
+}
+
+TEST(GeneratedGeneralSixR, KeepsTheJointRanges) {
+  using ur = varietas_generated::ur_ik;
+  const auto arm = varietas::chain_cast<double>(varietas_test::ur_style_six_limited());
+  std::mt19937 random(37);
+  int inside = 0;
+  for (int trial = 0; trial < 1000; ++trial) {
+    // Configurations inside the ranges, so the one that made the pose must
+    // come back, fitted by whole turns.
+    std::vector<double> q(6);
+    for (std::size_t i = 0; i < 6; ++i) {
+      std::uniform_real_distribution<double> within(ur::lower[i], ur::upper[i]);
+      q[i] = within(random);
+    }
+    const pose target = pose_of(arm, q);
+    double out[ur::max_configurations * 6];
+    const int found = ur::solve_within_limits(target.position, target.rotation, out,
+                                              static_cast<int>(ur::max_configurations));
+    bool own = false;
+    for (int k = 0; k < found; ++k) {
+      double far = 0.0;
+      for (std::size_t i = 0; i < 6; ++i) {
+        const double v = out[6 * k + i];
+        EXPECT_GE(v, ur::lower[i] - 1e-9);
+        EXPECT_LE(v, ur::upper[i] + 1e-9);
+        far = std::max(far, std::abs(std::remainder(v - q[i], 2.0 * pi)));
+      }
+      own = own || far < 1e-6;
+      const pose reached = pose_of(arm, std::vector<double>(out + 6 * k, out + 6 * k + 6));
+      for (int i = 0; i < 3; ++i) {
+        EXPECT_NEAR(reached.position[i], target.position[i], 2e-8);
+      }
+    }
+    EXPECT_TRUE(own) << "trial " << trial;
+    inside += found;
+  }
+  EXPECT_GT(inside, 1000);
+}
+
+}  // namespace

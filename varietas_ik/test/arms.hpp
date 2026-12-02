@@ -273,6 +273,25 @@ inline chain<rational> ur_style_six() {
   return robot;
 }
 
+// The same arm with ranges: the shoulder within a turn either way, the elbow
+// within half of one, and the wrist joints within a turn, so that the
+// limits a header carries are exercised on an arm without a wrist centre.
+inline chain<rational> ur_style_six_limited() {
+  const chain<rational> free = ur_style_six();
+  const double lower[6] = {-6.28, -6.28, -3.14, -6.28, -6.28, -6.28};
+  const double upper[6] = {6.28, 0.5, 3.14, 6.28, 6.28, 6.28};
+  chain<rational> robot("ur_style_6r_limited");
+  for (std::size_t i = 0; i < free.joints().size(); ++i) {
+    auto j = free.joints()[i];
+    j.has_limits = true;
+    j.lower = lower[i];
+    j.upper = upper[i];
+    robot.add_joint(j);
+  }
+  robot.set_tool(free.tool());
+  return robot;
+}
+
 }  // namespace varietas_test
 
 #endif
