@@ -53,6 +53,20 @@ of seven. They are reported to MoveIt as the group's redundant joints.
      kinematics_solver_search_resolution: 0.05
      free_joints: [lbr_iiwa_joint_3]
 
+Other kinds of target than a full pose are IKFast's (:doc:`ik_types`). The
+parameter ``ik_type`` names one, as IKFast names it, and ``direction`` gives
+the tool's direction in its own frame as ``x,y,z``; a group of five joints is
+solved for TranslationDirection5D along its tool's :math:`z` unless told
+otherwise. The target is read from the pose MoveIt gives: its position, and its
+rotation applied to the tool's direction.
+
+.. code-block:: yaml
+
+   arm_5dof:
+     kinematics_solver: varietas_moveit/VarietasKinematicsPlugin
+     ik_type: TranslationDirection5D
+     direction: "0,0,1"
+
 ``getPositionIK`` holds them at the seed's values. ``searchPositionIK`` holds
 them at the seed's values first and then sweeps them outward a search
 resolution at a time, within their ranges, until a configuration passes the

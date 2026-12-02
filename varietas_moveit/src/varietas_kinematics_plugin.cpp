@@ -47,11 +47,42 @@ bool VarietasKinematicsPlugin::initialize(const rclcpp::Node::SharedPtr& node,
                  group_name.c_str(), tip_frames.size());
     return false;
   }
+  // The kind of target, as IKFast names it: a full pose unless the parameter
+  // ik_type says otherwise, or the group has five joints, for which a
+  // position and the direction of the tool's z is the usual target. Read from
+  // the node directly, in the places MoveIt's own lookup looked.
+  const auto parameter = [&](const std::string& key, std::string& value) {
+    for (const std::string& name : {group_name + "." + key, key,
+                                    "robot_description_kinematics." + group_name + "." + key}) {
+      if (node->has_parameter(name)) {
+        node->get_parameter(name, value);
+        return true;
+      }
+    }
+    return false;
+  };
   const auto& active = group_->getActiveJointModels();
-  if (active.size() < 6) {
-    RCLCPP_ERROR(kLogger, "group '%s' has %zu active joints; this plugin solves arms of six "
-                         "revolute joints or more, the joints beyond six held",
-                 group_name.c_str(), active.size());
+  std::string kind_name;
+  if (!parameter("ik_type", kind_name)) {
+    kind_name = active.size() == 5 ? "TranslationDirection5D" : "Transform6D";
+  }
+  std::string direction_text = "0,0,1";
+  parameter("direction", direction_text);
+  std::optional<varietas::ik::ik_type> kind;
+  for (int k = 0; k <= static_cast<int>(varietas::ik::ik_type::translation_z_axis_angle_y_norm4d); ++k) {
+    if (kind_name == varietas::ik::to_string(static_cast<varietas::ik::ik_type>(k))) {
+      kind = static_cast<varietas::ik::ik_type>(k);
+    }
+  }
+  if (!kind) {
+    RCLCPP_ERROR(kLogger, "group '%s': ik_type %s is not one of IKFast's kinds of target",
+                 group_name.c_str(), kind_name.c_str());
+    return false;
+  }
+  kind_ = *kind;
+  if (active.size() < varietas::ik::joints_for(kind_)) {
+    RCLCPP_ERROR(kLogger, "group '%s' has %zu active joints; %s needs %zu", group_name.c_str(),
+                 active.size(), kind_name.c_str(), varietas::ik::joints_for(kind_));
     return false;
   }
 
@@ -82,8 +113,50 @@ bool VarietasKinematicsPlugin::initialize(const rclcpp::Node::SharedPtr& node,
   std::string route;
   solver_.reset();
   redundant_.reset();
+  typed_.reset();
   free_.clear();
-  if (joints == 6) {
+  if (kind_ != varietas::ik::ik_type::transform6d) {
+    // Another kind of target: the arm padded with virtual joints, and any
+    // joints beyond the kind's held, the first that work unless named.
+    std::vector<std::string> named;
+    for (const std::string& name :
+         {group_name + ".free_joints", std::string("free_joints"),
+          "robot_description_kinematics." + group_name + ".free_joints"}) {
+      if (node->has_parameter(name)) {
+        node->get_parameter(name, named);
+        break;
+      }
+    }
+    varietas::ik::ik_type_options settings;
+    std::vector<varietas::rational> entries;
+    std::string rest = direction_text;
+    while (!rest.empty()) {
+      const std::size_t comma = rest.find(',');
+      entries.push_back(varietas::rational_from_string(rest.substr(0, comma)));
+      rest = comma == std::string::npos ? "" : rest.substr(comma + 1);
+    }
+    if (entries.size() == 3) {
+      settings.direction = varietas::vector3<varietas::rational>(entries[0], entries[1], entries[2]);
+    }
+    const std::size_t held = joints - varietas::ik::joints_for(kind_);
+    for (const auto& name : named) {
+      for (std::size_t i = 0; i < joints; ++i) {
+        if (folded.joints()[i].name == name) {
+          settings.free_joints.push_back(i);
+        }
+      }
+    }
+    if (settings.free_joints.empty() && held > 0) {
+      for (std::size_t i = 0; settings.free_joints.size() < held && i < joints; ++i) {
+        settings.free_joints.push_back(joints - 1 - i);
+      }
+    }
+    typed_ = varietas::ik::ik_solver::build(exact, kind_, &why, settings);
+    if (typed_) {
+      free_ = typed_->free_joints();
+      route = std::string("padded for ") + kind_name + ", solved by elimination";
+    }
+  } else if (joints == 6) {
     solver_ = varietas::ik::six_joint_solver::build(exact, &why);
     if (solver_) {
       route = solver_->description();
@@ -145,7 +218,7 @@ bool VarietasKinematicsPlugin::initialize(const rclcpp::Node::SharedPtr& node,
       }
     }
   }
-  if (!solver_ && !redundant_) {
+  if (!solver_ && !redundant_ && !typed_) {
     RCLCPP_ERROR(kLogger, "group '%s' was refused: %s", group_name.c_str(), why.c_str());
     return false;
   }
@@ -170,6 +243,7 @@ bool VarietasKinematicsPlugin::initialize(const rclcpp::Node::SharedPtr& node,
                    j.name.c_str(), group_name.c_str());
       solver_.reset();
       redundant_.reset();
+      typed_.reset();
       return false;
     }
     const auto index = static_cast<std::size_t>(it - group_names.begin());
@@ -183,7 +257,7 @@ bool VarietasKinematicsPlugin::initialize(const rclcpp::Node::SharedPtr& node,
 
   joint_names_ = group_names;
   link_names_ = {tip};
-  if (redundant_) {
+  if (redundant_ || (typed_ && !free_.empty())) {
     std::vector<unsigned int> held;
     for (const std::size_t f : free_) {
       held.push_back(static_cast<unsigned int>(group_index_[f]));
@@ -196,8 +270,10 @@ bool VarietasKinematicsPlugin::initialize(const rclcpp::Node::SharedPtr& node,
 }
 
 std::size_t VarietasKinematicsPlugin::max_configurations() const {
-  return solver_ ? solver_->max_configurations()
-                 : redundant_ ? redundant_->max_configurations() : 0;
+  return solver_      ? solver_->max_configurations()
+         : redundant_ ? redundant_->max_configurations()
+         : typed_     ? typed_->max_configurations()
+                      : 0;
 }
 
 std::vector<std::vector<double>> VarietasKinematicsPlugin::solve_all(
@@ -214,7 +290,7 @@ std::vector<std::vector<double>> VarietasKinematicsPlugin::solve_all_held(
     const geometry_msgs::msg::Pose& pose, const std::vector<double>& seed,
     const std::vector<double>& held) const {
   std::vector<std::vector<double>> out;
-  if (!solver_ && !redundant_) {
+  if (!solver_ && !redundant_ && !typed_) {
     return out;
   }
   const Eigen::Quaterniond q(pose.orientation.w, pose.orientation.x, pose.orientation.y,
@@ -231,10 +307,38 @@ std::vector<std::vector<double>> VarietasKinematicsPlugin::solve_all_held(
   const std::size_t n = group_index_.size();
   const std::size_t capacity = max_configurations();
   std::vector<double> raw(capacity * n);
-  int found = solver_ ? solver_->solve(position, rotation, raw.data(), static_cast<int>(capacity))
-                      : redundant_->solve(held.data(), position, rotation, raw.data(),
-                                          static_cast<int>(capacity));
-  if (found <= 0 && seed.size() == joint_names_.size()) {
+  int found = 0;
+  if (typed_) {
+    // The target of the kind, read from the pose MoveIt gives.
+    varietas::ik::ik_target t;
+    for (int i = 0; i < 3; ++i) {
+      t.position[i] = position[i];
+    }
+    for (int i = 0; i < 9; ++i) {
+      t.rotation[i] = rotation[i];
+    }
+    const auto& d = typed_->kernel().direction;
+    for (int i = 0; i < 3; ++i) {
+      t.direction[i] = rotation[3 * i] * d[0] + rotation[3 * i + 1] * d[1] + rotation[3 * i + 2] * d[2];
+    }
+    using varietas::ik::ik_type;
+    switch (kind_) {
+      case ik_type::translation_xy_orientation3d: t.angle = std::atan2(rotation[3], rotation[0]); break;
+      case ik_type::translation_x_axis_angle4d: t.angle = std::acos(std::clamp(t.direction[0], -1.0, 1.0)); break;
+      case ik_type::translation_y_axis_angle4d: t.angle = std::acos(std::clamp(t.direction[1], -1.0, 1.0)); break;
+      case ik_type::translation_z_axis_angle4d: t.angle = std::acos(std::clamp(t.direction[2], -1.0, 1.0)); break;
+      case ik_type::translation_x_axis_angle_z_norm4d: t.angle = std::atan2(t.direction[1], t.direction[0]); break;
+      case ik_type::translation_y_axis_angle_x_norm4d: t.angle = std::atan2(t.direction[2], t.direction[1]); break;
+      case ik_type::translation_z_axis_angle_y_norm4d: t.angle = std::atan2(t.direction[0], t.direction[2]); break;
+      default: break;
+    }
+    found = typed_->solve(t, held.data(), raw.data(), static_cast<int>(capacity));
+  } else {
+    found = solver_ ? solver_->solve(position, rotation, raw.data(), static_cast<int>(capacity))
+                    : redundant_->solve(held.data(), position, rotation, raw.data(),
+                                        static_cast<int>(capacity));
+  }
+  if (found <= 0 && !typed_ && seed.size() == joint_names_.size()) {
     // Nothing at a pose that may yet be reachable: the corner where the elbow
     // is straight and the wrist singular at once. Damped steps from the seed,
     // which find a configuration when the seed is near one.
@@ -330,7 +434,7 @@ bool VarietasKinematicsPlugin::search(const geometry_msgs::msg::Pose& ik_pose,
                                       const IKCallbackFn* solution_callback,
                                       moveit_msgs::msg::MoveItErrorCodes& error_code,
                                       double timeout) const {
-  if (!solver_ && !redundant_) {
+  if (!solver_ && !redundant_ && !typed_) {
     error_code.val = moveit_msgs::msg::MoveItErrorCodes::FAILURE;
     return false;
   }

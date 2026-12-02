@@ -31,7 +31,8 @@ than approximated silently. See :doc:`../theory/exactness`.
    ros2 run varietas_urdf urdf_codegen <file.urdf> <output.hpp> \
        [--tip L] [--root L] [--coords xy|xz|yz|xyz] \
        [--name N] [--namespace NS] [--decouple] [--matrices-only] \
-       [--reconstruct] [--wrist] [--elimination [--free J[,J...]]]
+       [--reconstruct] [--wrist] [--elimination [--free J[,J...]]] \
+       [--ik-type T [--direction x,y,z]]
 
 .. list-table::
    :header-rows: 1
@@ -83,6 +84,11 @@ than approximated silently. See :doc:`../theory/exactness`.
        held, as IKFast's free joints, as many as the joints beyond six. The
        header's ``solve`` takes their values first, in the order of the chain,
        and returns every configuration of the whole arm.
+   * - ``--ik-type T``
+     - One of IKFast's kinds of target, named as IKFast names it
+       (:doc:`ik_types`). The header's ``solve`` takes a target and the free
+       joints' values. ``--direction x,y,z`` gives the tool's direction in its
+       own frame, exact, :math:`z` by default; ``--free`` names joints held.
 
 The counts settle most of it before any Gröbner basis is attempted; see
 :doc:`../status` for why :math:`P=N` is the only arrangement that can produce a

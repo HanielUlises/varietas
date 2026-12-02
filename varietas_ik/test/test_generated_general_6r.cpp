@@ -9,6 +9,7 @@
 // a header's joint ranges are kept: what solve_within_limits returns is inside
 // them and reaches the pose, and a configuration inside them is returned.
 
+#include "five_5d_ik.hpp"
 #include "general_6r_ik.hpp"
 #include "iiwa_7r_ik.hpp"
 #include "ur_6r_ik.hpp"
@@ -23,6 +24,7 @@
 #include <gtest/gtest.h>
 
 #include "varietas/ik/general_6r_solver.hpp"
+#include "varietas/ik/ik_types.hpp"
 #include "varietas/ik/redundant.hpp"
 #include "varietas/kinematics/evaluate.hpp"
 
@@ -145,6 +147,45 @@ TEST(GeneratedGeneralSixR, IsTheSolverInProcessWithAJointHeld) {
         solver->solve(&q[2], target.position, target.rotation, b.data(), capacity);
     ASSERT_EQ(from_header, in_process);
     ASSERT_EQ(std::memcmp(a.data(), b.data(), sizeof(double) * 7 * from_header), 0);
+  }
+}
+
+// TranslationDirection5D on five joints: the header against ik_solver, at
+// the position and tool direction of each configuration.
+TEST(GeneratedGeneralSixR, IsTheSolverInProcessForAPositionAndADirection) {
+  using header = varietas_generated::five_ik;
+  const auto six = varietas_test::general_six();
+  varietas::chain<varietas::rational> robot("general_5r");
+  for (std::size_t i = 0; i < 5; ++i) {
+    robot.add_joint(six.joints()[i]);
+  }
+  robot.set_tool(six.tool());
+  std::string why;
+  const auto solver =
+      varietas::ik::ik_solver::build(robot, varietas::ik::ik_type::translation_direction5d, &why);
+  ASSERT_TRUE(solver.has_value()) << why;
+  ASSERT_EQ(header::num_joints, 5u);
+  const auto arm = varietas::chain_cast<double>(robot);
+  std::mt19937 random(43);
+  std::uniform_real_distribution<double> angle(-pi, pi);
+  const int capacity = static_cast<int>(header::max_configurations);
+  std::vector<double> a(capacity * 5), b(capacity * 5);
+  for (int trial = 0; trial < 300; ++trial) {
+    std::vector<double> q(5);
+    for (double& v : q) {
+      v = angle(random);
+    }
+    const pose at = pose_of(arm, q);
+    header::target t;
+    for (int i = 0; i < 3; ++i) {
+      t.position[i] = at.position[i];
+      t.direction[i] = at.rotation[3 * i + 2];  // the tool's z
+    }
+    const int from_header = header::solve(t, nullptr, a.data(), capacity);
+    const int in_process = solver->solve(t, nullptr, b.data(), capacity);
+    ASSERT_EQ(from_header, in_process);
+    ASSERT_GT(from_header, 0);
+    ASSERT_EQ(std::memcmp(a.data(), b.data(), sizeof(double) * 5 * from_header), 0);
   }
 }
 

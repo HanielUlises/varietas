@@ -363,7 +363,8 @@ Two negative results are worth as much as the positive one.
 | Six joints of any shape by elimination, full pose | complete, every configuration, a tenth of a millisecond a pose |
 | Prismatic joints in the elimination | complete, anywhere but the joint a cut removes |
 | More than six joints, some held (free joints) | complete, in process, as a header and in MoveIt |
-| MoveIt kinematics plugin | complete, six revolute joints or more |
+| IKFast's sixteen kinds of target | complete, in process, as a header and in MoveIt |
+| MoveIt kinematics plugin | complete, every kind of target, free joints |
 | Pose inverse kinematics at a given target | complete, to six joints |
 | Modular gcd over $\mathbb{Q}(\boldsymbol{p})$ | complete, by Brown's dense algorithm certified by exact division |
 | Parametric solve reconstructed from fixed poses | complete, checked exactly at rational poses |

@@ -20,7 +20,15 @@ Unreleased
   closed form. On random configurations of arms of each kind, a SCARA for the
   norm kinds, the configuration comes back every time.
 * ``emit_ik`` writes any of them as a header, the conversions and the checks
-  being in the kernel.
+  being in the kernel, and ``urdf_codegen --ik-type T --direction x,y,z`` from
+  a URDF; a TranslationDirection5D header is held to the solver in process to
+  the last bit.
+* The MoveIt plugin takes the parameters ``ik_type`` and ``direction``, and
+  solves a group of five joints for TranslationDirection5D by default, the
+  target read from the pose MoveIt gives.
+* The plugin reads ``free_joints`` from the node directly: Jazzy's MoveIt has
+  no ``lookupParam``, and the plugin had not built there since free joints
+  were added.
 
 .. rubric:: Prismatic joints
 

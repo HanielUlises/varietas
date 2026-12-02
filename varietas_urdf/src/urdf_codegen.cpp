@@ -3,7 +3,7 @@
 // Usage: urdf_codegen <file.urdf> <output.hpp> [--tip L] [--root L]
 //                     [--coords xy|xz|yz|xyz] [--name N] [--namespace NS]
 //                     [--matrices-only] [--reconstruct] [--wrist] [--elimination]
-//                     [--free J[,J...]]
+//                     [--free J[,J...]] [--ik-type T [--direction x,y,z]]
 //
 // This is the whole pipeline as a command. The URDF is read and made exact,
 // the chain is posed with the target adjoined to the coefficient field, one
@@ -37,11 +37,20 @@
 // carries its own kernel, so it needs Eigen and nothing else. An arm of more
 // than six joints is solved with the joints --free names held, as IKFast's
 // free joints are, their values the first arguments of the header's solve().
+//
+// --ik-type is for IKFast's other kinds of target, named as IKFast names them:
+// TranslationDirection5D, Ray4D, Translation3D, Rotation3D, Direction3D,
+// Lookat3D, TranslationXY2D, TranslationXYOrientation3D,
+// TranslationLocalGlobal6D, TranslationX/Y/ZAxisAngle4D,
+// TranslationXAxisAngleZNorm4D, TranslationYAxisAngleXNorm4D,
+// TranslationZAxisAngleYNorm4D, and Transform6D. --direction gives the tool's
+// direction in its own frame, exact, z by default.
 
 #include <array>
 #include <cstddef>
 #include <cstdio>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -52,6 +61,7 @@
 #include "varietas/ik/emit_decoupled.hpp"
 #include "varietas/ik/emit_general_6r.hpp"
 #include "varietas/ik/general_6r_solver.hpp"
+#include "varietas/ik/ik_types.hpp"
 #include "varietas/ik/redundant.hpp"
 #include "varietas/ik/parametric_ik.hpp"
 #include "varietas/ik/reconstructed_ik.hpp"
@@ -73,7 +83,9 @@ struct options {
   bool reconstruct = false;
   bool wrist = false;
   bool elimination = false;
-  std::string free;  // comma-separated joint names, with --elimination
+  std::string free;  // comma-separated joint names, with --elimination or --ik-type
+  std::string ik_type;
+  std::string direction = "0,0,1";
 };
 
 bool parse(int argc, char** argv, options& out) {
@@ -107,6 +119,10 @@ bool parse(int argc, char** argv, options& out) {
       out.elimination = true;
     } else if (arg == "--free") {
       out.free = value("--free");
+    } else if (arg == "--ik-type") {
+      out.ik_type = value("--ik-type");
+    } else if (arg == "--direction") {
+      out.direction = value("--direction");
     } else if (arg == "--matrices-only") {
       out.runtime = varietas::codegen::runtime_kind::matrices_only;
     } else if (!arg.empty() && arg[0] == '-') {
@@ -409,6 +425,65 @@ int run_elimination(const varietas::chain<varietas::rational>& robot, const opti
   return 0;
 }
 
+// One of IKFast's kinds of target.
+int run_ik_type(const varietas::chain<varietas::rational>& robot, const options& opts) {
+  using varietas::ik::ik_type;
+  std::optional<ik_type> type;
+  for (int k = 0; k <= static_cast<int>(ik_type::translation_z_axis_angle_y_norm4d); ++k) {
+    if (opts.ik_type == varietas::ik::to_string(static_cast<ik_type>(k))) {
+      type = static_cast<ik_type>(k);
+    }
+  }
+  if (!type) {
+    std::fprintf(stderr, "refused: %s is not one of IKFast's kinds of target\n", opts.ik_type.c_str());
+    return 1;
+  }
+  varietas::ik::ik_type_options settings;
+  std::vector<varietas::rational> entries;
+  std::string rest = opts.direction;
+  while (!rest.empty()) {
+    const std::size_t comma = rest.find(',');
+    entries.push_back(varietas::rational_from_string(rest.substr(0, comma)));
+    rest = comma == std::string::npos ? "" : rest.substr(comma + 1);
+  }
+  if (entries.size() != 3) {
+    std::fprintf(stderr, "refused: --direction takes three numbers, x,y,z\n");
+    return 1;
+  }
+  settings.direction = varietas::vector3<varietas::rational>(entries[0], entries[1], entries[2]);
+  const varietas::chain<varietas::rational> folded = robot.fold_fixed_joints();
+  rest = opts.free;
+  while (!rest.empty()) {
+    const std::size_t comma = rest.find(',');
+    const std::string name = rest.substr(0, comma);
+    rest = comma == std::string::npos ? "" : rest.substr(comma + 1);
+    for (std::size_t i = 0; i < folded.joints().size(); ++i) {
+      if (folded.joints()[i].name == name) {
+        settings.free_joints.push_back(i);
+      }
+    }
+  }
+  std::string why;
+  const auto solver = varietas::ik::ik_solver::build(robot, *type, &why, settings);
+  if (!solver) {
+    std::fprintf(stderr, "refused: %s\n", why.c_str());
+    return 1;
+  }
+  std::printf("ik type          %s\n", varietas::ik::to_string(*type));
+  std::printf("configurations   at most %zu\n", solver->max_configurations());
+  varietas::codegen::emit_options emit_options;
+  emit_options.name = opts.name;
+  emit_options.name_space = opts.name_space;
+  emit_options.source_note = "Inverse kinematics of " + robot.name() + " for " + opts.ik_type +
+                             " targets, from " + opts.urdf + ".";
+  if (!write(opts.output, varietas::ik::emit_ik(*solver, robot, emit_options))) {
+    return 1;
+  }
+  std::printf("wrote            %s (%s solves %s targets)\n", opts.output.c_str(),
+              opts.name.c_str(), opts.ik_type.c_str());
+  return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -418,7 +493,8 @@ int main(int argc, char** argv) {
                  "usage: %s <file.urdf> <output.hpp> [--tip L] [--root L]\n"
                  "          [--coords xy|xz|yz|xyz] [--name N] [--namespace NS]\n"
                  "          [--decouple] [--matrices-only] [--reconstruct] [--wrist]\n"
-                 "          [--elimination [--free J[,J...]]]\n",
+                 "          [--elimination [--free J[,J...]]]\n"
+                 "          [--ik-type T [--direction x,y,z] [--free J[,J...]]]\n",
                  argv[0]);
     return 2;
   }
@@ -449,6 +525,16 @@ int main(int argc, char** argv) {
   std::printf("model            %s\n", model.getName().c_str());
   std::printf("chain            %s -> %s\n", root.c_str(), tip.c_str());
   std::printf("degrees of freedom %zu\n", dof);
+
+  if (!opts.ik_type.empty()) {
+    if (opts.wrist || opts.decouple || opts.reconstruct || opts.elimination || !opts.coords.empty()) {
+      std::fprintf(stderr, "refused: --ik-type pads the arm and solves it its own way, so it "
+                           "takes none of --wrist, --decouple, --reconstruct, --elimination and "
+                           "--coords\n");
+      return 1;
+    }
+    return run_ik_type(robot, opts);
+  }
 
   if (opts.elimination) {
     if (opts.wrist || opts.decouple || opts.reconstruct || !opts.coords.empty()) {

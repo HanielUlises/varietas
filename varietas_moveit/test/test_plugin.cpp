@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include <Eigen/Geometry>
 #include <gtest/gtest.h>
 #include <moveit/kinematics_base/kinematics_base.h>
 #include <moveit/robot_state/robot_state.h>
@@ -308,6 +309,45 @@ TEST_F(Redundant, FromAnySeedTheSearchFindsAConfiguration) {
     }
   }
   EXPECT_EQ(solved, trials);
+}
+
+// A group of five joints, the industrial arm to its fifth link, is solved for
+// a position and the direction of the tool's z, IKFast's
+// TranslationDirection5D, by default.
+TEST(PluginRoutes, AGroupOfFiveJointsIsSolvedForAPositionAndADirection) {
+  auto node = std::make_shared<rclcpp::Node>("test_varietas_five");
+  const auto model = robot_model("industrial_6r", "link_5");
+  ASSERT_TRUE(model);
+  varietas_moveit::VarietasKinematicsPlugin plugin;
+  ASSERT_TRUE(plugin.initialize(node, *model, "manipulator", "base_link", {"link_5"}, 0.1));
+  EXPECT_EQ(plugin.kind(), varietas::ik::ik_type::translation_direction5d);
+  const auto* group = model->getJointModelGroup("manipulator");
+  random_numbers::RandomNumberGenerator generator(29u);
+  for (int trial = 0; trial < 300; ++trial) {
+    moveit::core::RobotState state(model);
+    state.setToRandomPositions(group, generator);
+    std::vector<double> original;
+    state.copyJointGroupPositions(group, original);
+    std::vector<geometry_msgs::msg::Pose> poses;
+    ASSERT_TRUE(plugin.getPositionFK({"link_5"}, original, poses));
+    const auto solutions = plugin.solve_all(poses.front(), original);
+    ASSERT_FALSE(solutions.empty()) << "trial " << trial;
+    for (std::size_t i = 0; i < original.size(); ++i) {
+      EXPECT_NEAR(solutions.front()[i], original[i], 1e-6) << "trial " << trial;
+    }
+    const auto direction = [](const geometry_msgs::msg::Pose& p) {
+      const Eigen::Quaterniond q(p.orientation.w, p.orientation.x, p.orientation.y, p.orientation.z);
+      return Eigen::Vector3d(q.normalized().toRotationMatrix().col(2));
+    };
+    for (const auto& s : solutions) {
+      std::vector<geometry_msgs::msg::Pose> reached;
+      ASSERT_TRUE(plugin.getPositionFK({"link_5"}, s, reached));
+      EXPECT_NEAR(reached.front().position.x, poses.front().position.x, 2e-8);
+      EXPECT_NEAR(reached.front().position.y, poses.front().position.y, 2e-8);
+      EXPECT_NEAR(reached.front().position.z, poses.front().position.z, 2e-8);
+      EXPECT_LT((direction(reached.front()) - direction(poses.front())).norm(), 1e-7);
+    }
+  }
 }
 
 }  // namespace

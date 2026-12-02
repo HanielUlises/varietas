@@ -144,13 +144,15 @@ if(BUILD_TESTING)
   set(general_header ${generated_dir}/general_6r_ik.hpp)
   set(ur_header ${generated_dir}/ur_6r_ik.hpp)
   set(iiwa_header ${generated_dir}/iiwa_7r_ik.hpp)
+  set(five_header ${generated_dir}/five_5d_ik.hpp)
   add_custom_command(
-    OUTPUT ${general_header} ${ur_header} ${iiwa_header}
+    OUTPUT ${general_header} ${ur_header} ${iiwa_header} ${five_header}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${generated_dir}
-    COMMAND generate_general_6r ${general_header} ${ur_header} ${iiwa_header}
+    COMMAND generate_general_6r ${general_header} ${ur_header} ${iiwa_header} ${five_header}
     DEPENDS generate_general_6r
-    COMMENT "Eliminating three arms and emitting their solvers")
-  add_custom_target(general_header_target DEPENDS ${general_header} ${ur_header} ${iiwa_header})
+    COMMENT "Eliminating four arms and emitting their solvers")
+  add_custom_target(general_header_target
+                    DEPENDS ${general_header} ${ur_header} ${iiwa_header} ${five_header})
 
   ament_add_gtest(test_generated_general_6r test/test_generated_general_6r.cpp TIMEOUT 600)
   target_link_libraries(test_generated_general_6r ${PROJECT_NAME})

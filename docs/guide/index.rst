@@ -12,5 +12,6 @@ User guide
    decoupling
    spherical_wrist
    general_6r
+   ik_types
    moveit
    pose_ik

@@ -9,6 +9,7 @@
 
 #include "varietas/ik/emit_general_6r.hpp"
 #include "varietas/ik/general_6r_solver.hpp"
+#include "varietas/ik/ik_types.hpp"
 #include "varietas/ik/redundant.hpp"
 
 #include "arms.hpp"
@@ -47,16 +48,46 @@ bool write_held(const varietas::chain<varietas::rational>& robot, std::size_t fr
   return static_cast<bool>(out);
 }
 
+// The general arm cut to five joints, for a position and the direction of
+// the tool's z axis: TranslationDirection5D.
+varietas::chain<varietas::rational> five_joints() {
+  const auto six = varietas_test::general_six();
+  varietas::chain<varietas::rational> out("general_5r");
+  for (std::size_t i = 0; i < 5; ++i) {
+    out.add_joint(six.joints()[i]);
+  }
+  out.set_tool(six.tool());
+  return out;
+}
+
+bool write_typed(const char* path) {
+  std::string why;
+  const auto solver = varietas::ik::ik_solver::build(
+      five_joints(), varietas::ik::ik_type::translation_direction5d, &why);
+  if (!solver) {
+    std::fprintf(stderr, "five_ik: %s\n", why.c_str());
+    return false;
+  }
+  varietas::codegen::emit_options options;
+  options.name = "five_ik";
+  options.source_note = "From the general test arm cut to five joints, for TranslationDirection5D.";
+  std::ofstream out(path);
+  out << varietas::ik::emit_ik(*solver, five_joints(), options);
+  return static_cast<bool>(out);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 4) {
-    std::fprintf(stderr, "usage: %s <general header> <ur header> <iiwa header>\n", argv[0]);
+  if (argc != 5) {
+    std::fprintf(stderr, "usage: %s <general header> <ur header> <iiwa header> <five header>\n",
+                 argv[0]);
     return 2;
   }
   return write(varietas_test::general_six(), "general_ik", argv[1]) &&
                  write(varietas_test::ur_style_six_limited(), "ur_ik", argv[2]) &&
-                 write_held(varietas_test::iiwa_shaped_seven(), 2, "iiwa_ik", argv[3])
+                 write_held(varietas_test::iiwa_shaped_seven(), 2, "iiwa_ik", argv[3]) &&
+                 write_typed(argv[4])
              ? 0
              : 1;
 }

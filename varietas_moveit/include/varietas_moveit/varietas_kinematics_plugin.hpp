@@ -8,6 +8,7 @@
 #include <moveit/kinematics_base/kinematics_base.h>
 #include <moveit/robot_model/joint_model_group.h>
 
+#include "varietas/ik/ik_types.hpp"
 #include "varietas/ik/redundant.hpp"
 #include "varietas/ik/six_joint_solver.hpp"
 
@@ -34,6 +35,12 @@ namespace varietas_moveit {
 // singular at once, where elimination finds nothing, Newton's steps from the
 // seed are tried. A pose with no configuration inside the ranges is reported
 // as having none, at once, rather than after a timeout.
+//
+// Other kinds of target than a full pose are IKFast's (varietas/ik/ik_types.hpp),
+// named by the parameter ik_type with the tool's direction in direction, as
+// "x,y,z" in its own frame: a group of five joints is solved for a position
+// and the direction of its tool's z unless told otherwise. The target is read
+// from the pose MoveIt gives.
 //
 // An arm of more than six joints is solved with the joints beyond six held,
 // as IKFast's free joints are: named by the parameter free_joints, or else the
@@ -111,6 +118,9 @@ class VarietasKinematicsPlugin : public kinematics::KinematicsBase {
   const std::vector<std::size_t>& held_joints() const { return free_; }
   std::size_t max_configurations() const;
 
+  // The kind of target the group is solved for.
+  varietas::ik::ik_type kind() const { return kind_; }
+
   bool eliminated() const {
     return solver_ && solver_->kind() == varietas::ik::six_joint_solver::route::elimination;
   }
@@ -133,6 +143,10 @@ class VarietasKinematicsPlugin : public kinematics::KinematicsBase {
   // An arm of more than six joints, with the joints in free_, of the chain,
   // held; the search steps them by discretization_.
   std::optional<varietas::ik::redundant_solver> redundant_;
+  // Another of IKFast's kinds of target than a full pose, by the parameter
+  // ik_type, or for a group of five joints.
+  std::optional<varietas::ik::ik_solver> typed_;
+  varietas::ik::ik_type kind_ = varietas::ik::ik_type::transform6d;
   std::vector<std::size_t> free_;
   double discretization_ = 0.1;
   varietas::ik::joint_limits limits_;  // in chain order

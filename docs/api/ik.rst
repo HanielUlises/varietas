@@ -185,6 +185,16 @@ Six joints by elimination
    recomputes those left sides; ``six_r_kernel::solve_held`` solves and puts the
    held values back into each configuration.
 
+.. cpp:class:: ik_solver
+
+   ``varietas/ik/ik_types.hpp``. Any of IKFast's sixteen kinds of target
+   (``ik_type``): ``build(robot, type, &why, options)``, the options giving the
+   tool's direction and any free joints, then ``solve(target, free_values,
+   out, capacity)``, every configuration striking the target. The arm is
+   padded with virtual joints and solved by elimination, every answer checked
+   against the target; Rotation3D and Direction3D are closed forms.
+   :cpp:func:`emit_ik` writes it as a header.
+
 .. cpp:class:: six_joint_solver
 
    Any arm of six revolute joints by the best route it admits:
