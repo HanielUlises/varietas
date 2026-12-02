@@ -415,6 +415,9 @@ inline Eigen::Matrix<double, 6, 1> pose_error(const motion& at, const motion& ta
 
 inline double wrap(double a) {
   constexpr double pi = 3.14159265358979323846;
+  if (a > -pi && a <= pi) {
+    return a;  // most angles are already in range, from atan2
+  }
   a = std::remainder(a, 2.0 * pi);
   return a <= -pi ? a + 2.0 * pi : a;
 }
@@ -563,13 +566,18 @@ inline bool append_new(const data& d, double* q, double* out, int& written) {
   for (int i = 0; i < 6; ++i) {
     q[i] = d.prismatic[i] ? q[i] : wrap(q[i]);
   }
+  // Both in (-pi, pi], so a gap needs at most one turn taken off; and a
+  // configuration differs from one seen as soon as one joint does.
   for (int seen = 0; seen < written; ++seen) {
-    double far = 0.0;
-    for (int i = 0; i < 6; ++i) {
-      const double gap = out[seen * 6 + i] - q[i];
-      far = std::max(far, std::abs(d.prismatic[i] ? gap : wrap(gap)));
+    bool same = true;
+    for (int i = 0; i < 6 && same; ++i) {
+      double gap = std::abs(out[seen * 6 + i] - q[i]);
+      if (!d.prismatic[i] && gap > pi) {
+        gap = 2.0 * pi - gap;
+      }
+      same = gap < 1e-6 * pi;
     }
-    if (far < 1e-6 * pi) {
+    if (same) {
       return false;
     }
   }
@@ -1049,11 +1057,10 @@ struct held_arm {
   std::array<int, max_joints - 6> free{};  // ascending
   data base;
   std::array<bool, max_cuts> varies{};
-  // Whether the six that are not held have their first two axes and their
-  // last three meeting at every held value, for solve_pieper; or, if
-  // `pieper_reversed`, taken from the tool.
-  bool pieper = false;
-  bool pieper_reversed = false;
+  // The closed form the six that are not held admit at every held value, if
+  // any, and whether taken from the tool: see solve_closed.
+  int closed = 0;
+  bool closed_reversed = false;
 };
 
 inline bool is_held(const held_arm& h, int joint) {
@@ -1111,18 +1118,20 @@ inline data hold(const held_arm& h, const double* free_values, bool cuts = true)
   return d;
 }
 
-inline int solve_pieper(const data& d, const double* position, const double* rotation,
-                        double* out, int capacity, bool reversed);
+enum class closed_shape : int;
+inline int solve_closed(const data& d, closed_shape shape, bool reversed, const double* position,
+                        const double* rotation, double* out, int capacity);
 
 // Every configuration of the whole arm, h.joints angles each, with the held
 // joints at `free_values`, into `out`, at most `capacity`.
 inline int solve_held(const held_arm& h, const double* free_values, const double* position,
                       const double* rotation, double* out, int capacity, const options& opt = {},
                       report* rep = nullptr) {
-  const data d = hold(h, free_values, !h.pieper);
+  const data d = hold(h, free_values, h.closed == 0);
   std::array<double, 6 * 32> six{};
-  const int found = h.pieper ? solve_pieper(d, position, rotation, six.data(), 8,
-                                            h.pieper_reversed)
+  const int found = h.closed != 0
+                        ? solve_closed(d, static_cast<closed_shape>(h.closed), h.closed_reversed,
+                                       position, rotation, six.data(), 8)
                              : solve(d, position, rotation, six.data(), 32, opt, nullptr, rep);
   int written = 0;
   for (int k = 0; k < found && written < capacity; ++k, ++written) {
@@ -1450,6 +1459,106 @@ struct ik_target {
   std::array<double, 3> local_point{};
 };
 
+// --- Closed forms with a spherical wrist ---------------------------------
+//
+// Shared by the closed forms below: the arm's axes and points at the zero
+// configuration in the base frame, as a product of exponentials sees them,
+// and the last three joints, which meet at the wrist centre, solved as a
+// rotation once the first three are known.
+
+// a cos q + b sin q = c: up to two solutions, one where they coincide.
+inline int trig_solve(double a, double b, double c, double* q) {
+  const double r = std::hypot(a, b);
+  if (r < 1e-14 || std::abs(c) > r * (1.0 + 1e-9)) {
+    return 0;
+  }
+  const double base = std::atan2(b, a), spread = std::acos(std::clamp(c / r, -1.0, 1.0));
+  q[0] = base + spread;
+  q[1] = base - spread;
+  return spread < 1e-12 ? 1 : 2;
+}
+
+inline motion target_of(const double* position, const double* rotation) {
+  matrix3 rm;
+  rm << rotation[0], rotation[1], rotation[2], rotation[3], rotation[4], rotation[5], rotation[6],
+      rotation[7], rotation[8];
+  return {rm, vector3(position[0], position[1], position[2])};
+}
+
+struct zero_frame {
+  std::array<vector3, 6> w, p;
+  motion home;
+  vector3 c = vector3::Zero();  // the wrist centre
+  vector3 s = vector3::Zero();  // the nearest point of the first two axes
+  double tolerance = 0.0;       // options' position tolerance, scaled by the reach
+
+  zero_frame() = default;
+  explicit zero_frame(const data& d) {
+    motion f;
+    for (int i = 0; i < 6; ++i) {
+      f = f * motion{to_matrix(d.rotation[i]), to_vector(d.translation[i])};
+      w[i] = (f.r * to_vector(d.axis[i])).normalized();
+      p[i] = f.t;
+    }
+    home = f * motion{to_matrix(d.tool_rotation), to_vector(d.tool_translation)};
+    c = meet(3, 5);
+    s = meet(0, 1);
+    tolerance = options{}.position_tolerance * reach(d);
+  }
+
+  // The point nearest the axes from `first` to `last`.
+  vector3 meet(int first, int last) const {
+    matrix3 a = matrix3::Zero();
+    vector3 b = vector3::Zero();
+    for (int k = first; k <= last; ++k) {
+      const matrix3 off = matrix3::Identity() - w[k] * w[k].transpose();
+      a += off;
+      b += off * p[k];
+    }
+    return a.ldlt().solve(b);  // symmetric, and definite unless the axes are parallel
+  }
+
+  // Where the target puts the point C of the arm at its zero configuration,
+  // which the last three joints do not move.
+  vector3 centre_at(const motion& target, const vector3& c) const {
+    return target.r * (home.r.transpose() * (c - home.t)) + target.t;
+  }
+
+  // With the first three joints known: the wrist, Paden and Kahan's second
+  // subproblem and a last turn, and each configuration appended. One is
+  // checked by where it puts the wrist centre and whether the last turn is a
+  // turn at all, which costs far less than the arm's forward kinematics; only
+  // one that fails, near a boundary of a subproblem, is taken through
+  // Newton's steps and kept if they reach the pose.
+  void finish(const data& d, const motion& target, const vector3& c, const vector3& centre,
+              double q0, double q1, double q2, double* out, int& written, int capacity) const {
+    const matrix3 r0 = rotation_about(w[0], std::cos(q0), std::sin(q0));
+    const matrix3 r1 = rotation_about(w[1], std::cos(q1), std::sin(q1));
+    const matrix3 r2 = rotation_about(w[2], std::cos(q2), std::sin(q2));
+    const vector3 placed = p[0] + r0 * (p[1] - p[0] + r1 * (p[2] - p[1] + r2 * (c - p[2])));
+    const bool placed_well = (placed - centre).norm() <= 1e-3 * tolerance;
+    const matrix3 rest = (r0 * r1 * r2).transpose() * target.r * home.r.transpose();
+    double wrist[4];
+    const int n34 = two_turns(w[3], w[4], w[5], rest * w[5], wrist);
+    for (int m = 0; m < n34 && written < capacity; ++m) {
+      const double q3 = wrist[2 * m], q4 = wrist[2 * m + 1];
+      const matrix3 last = (rotation_about(w[3], std::cos(q3), std::sin(q3)) *
+                            rotation_about(w[4], std::cos(q4), std::sin(q4)))
+                               .transpose() *
+                           rest;
+      const vector3 vee(last(2, 1) - last(1, 2), last(0, 2) - last(2, 0), last(1, 0) - last(0, 1));
+      const double q5 = std::atan2(0.5 * w[5].dot(vee), 0.5 * (last.trace() - 1.0));
+      double q[6] = {q0, q1, q2, q3, q4, q5};
+      const bool turned_well =
+          (last - rotation_about(w[5], std::cos(q5), std::sin(q5))).norm() <=
+          1e-3 * options{}.orientation_tolerance;
+      if ((placed_well && turned_well) || refine(d, target, options{}, tolerance, q, 8)) {
+        append_new(d, q, out, written);
+      }
+    }
+  }
+};
+
 // --- A shoulder pair and a wrist ----------------------------------------
 //
 // An arm whose first two axes meet at a point S and whose last three meet at
@@ -1462,114 +1571,158 @@ struct ik_target {
 // The first two then carry that point to W about S, their second, two more;
 // and the wrist is a rotation about three meeting axes, their second again
 // and a last turn. Eight at most, each taken to the pose by Newton's steps and
-// checked, as the elimination's are. With `reversed`, the arm taken from its
-// tool is of that shape: it reaches the inverse pose at the same angles in the
-// reverse order, which is how it is solved.
-inline int solve_pieper(const data& d, const double* position, const double* rotation,
-                        double* out, int capacity, bool reversed) {
-  if (reversed) {
-    const loop l = loop_of(d, true);
-    data r = d;
-    for (int i = 0; i < 6; ++i) {
-      for (int a = 0; a < 3; ++a) {
-        for (int b = 0; b < 3; ++b) {
-          r.rotation[i][3 * a + b] = l.origin[i].r(a, b);
-        }
-        r.translation[i][a] = l.origin[i].t[a];
-        r.axis[i][a] = l.axis[i][a];
-      }
-      r.prismatic[i] = l.prismatic[i];
-    }
-    for (int a = 0; a < 3; ++a) {
-      for (int b = 0; b < 3; ++b) {
-        r.tool_rotation[3 * a + b] = l.tool.r(a, b);
-      }
-      r.tool_translation[a] = l.tool.t[a];
-    }
-    double p[3], m[9];
-    for (int a = 0; a < 3; ++a) {
-      for (int b = 0; b < 3; ++b) {
-        m[3 * a + b] = rotation[3 * b + a];
-      }
-    }
-    for (int a = 0; a < 3; ++a) {
-      p[a] = -(m[3 * a] * position[0] + m[3 * a + 1] * position[1] + m[3 * a + 2] * position[2]);
-    }
-    const int n = solve_pieper(r, p, m, out, capacity, false);
-    for (int k = 0; k < n; ++k) {
-      std::reverse(out + 6 * k, out + 6 * k + 6);
-    }
-    return n;
-  }
-  std::array<vector3, 6> w, p;
-  motion f;
-  for (int i = 0; i < 6; ++i) {
-    f = f * motion{to_matrix(d.rotation[i]), to_vector(d.translation[i])};
-    w[i] = (f.r * to_vector(d.axis[i])).normalized();
-    p[i] = f.t;
-  }
-  const motion home = f * motion{to_matrix(d.tool_rotation), to_vector(d.tool_translation)};
-  // The point nearest the axes from `first` to `last`.
-  const auto meet = [&](int first, int last) {
-    matrix3 a = matrix3::Zero();
-    vector3 b = vector3::Zero();
-    for (int k = first; k <= last; ++k) {
-      const matrix3 off = matrix3::Identity() - w[k] * w[k].transpose();
-      a += off;
-      b += off * p[k];
-    }
-    return vector3(a.colPivHouseholderQr().solve(b));
-  };
-  const vector3 s = meet(0, 1), c = meet(3, 5);
-  matrix3 rm;
-  rm << rotation[0], rotation[1], rotation[2], rotation[3], rotation[4], rotation[5], rotation[6],
-      rotation[7], rotation[8];
-  const motion target{rm, vector3(position[0], position[1], position[2])};
-  const vector3 v = target.r * (home.r.transpose() * (c - home.t)) + target.t - s;
+// checked by where it puts the wrist centre.
+inline int solve_pieper(const data& d, const zero_frame& z, const double* position,
+                        const double* rotation, double* out, int capacity) {
+  const vector3 &s = z.s, &c = z.c;
+  const motion target = target_of(position, rotation);
+  const vector3 centre = z.centre_at(target, c);
+  const vector3 v = centre - s;
+  const auto& w = z.w;
+  const auto& p = z.p;
   // The third joint: |p2 + Rot(w2, q)(C - p2) - S| = |v|, which is
   // a cos q + b sin q = e in the parts of C - p2 and S - p2 across w2.
   const vector3 u = c - p[2], g = s - p[2];
   const vector3 ua = u - w[2] * w[2].dot(u), ga = g - w[2] * w[2].dot(g);
   const double along = w[2].dot(u - g);
-  const double a = ga.dot(ua), b = ga.dot(w[2].cross(ua));
-  const double e = 0.5 * (ua.squaredNorm() + ga.squaredNorm() + along * along - v.squaredNorm());
-  const double r = std::hypot(a, b);
-  if (r < 1e-14 || std::abs(e) > r * (1.0 + 1e-9)) {
-    return 0;
-  }
-  const double base = std::atan2(b, a), spread = std::acos(std::clamp(e / r, -1.0, 1.0));
-  const double tolerance = options{}.position_tolerance * reach(d);
+  double q2s[2];
+  const int n2 = trig_solve(ga.dot(ua), ga.dot(w[2].cross(ua)),
+                            0.5 * (ua.squaredNorm() + ga.squaredNorm() + along * along -
+                                   v.squaredNorm()),
+                            q2s);
   int written = 0;
-  for (const double q2 : {base + spread, base - spread}) {
+  for (int i2 = 0; i2 < n2; ++i2) {
+    const double q2 = q2s[i2];
     const matrix3 r2 = rotation_about(w[2], std::cos(q2), std::sin(q2));
     double pairs[4];
     const int n01 = two_turns(w[0], w[1], r2 * u + p[2] - s, v, pairs);
     for (int k = 0; k < n01 && written < capacity; ++k) {
-      const double q0 = pairs[2 * k], q1 = pairs[2 * k + 1];
-      const matrix3 r012 = rotation_about(w[0], std::cos(q0), std::sin(q0)) *
-                           rotation_about(w[1], std::cos(q1), std::sin(q1)) * r2;
-      const matrix3 rest = r012.transpose() * target.r * home.r.transpose();
-      double wrist[4];
-      const int n34 = two_turns(w[3], w[4], w[5], rest * w[5], wrist);
-      for (int m = 0; m < n34 && written < capacity; ++m) {
-        const double q3 = wrist[2 * m], q4 = wrist[2 * m + 1];
-        const matrix3 last = (rotation_about(w[3], std::cos(q3), std::sin(q3)) *
-                              rotation_about(w[4], std::cos(q4), std::sin(q4)))
-                                 .transpose() *
-                             rest;
-        const vector3 vee(last(2, 1) - last(1, 2), last(0, 2) - last(2, 0), last(1, 0) - last(0, 1));
-        const double q5 = std::atan2(0.5 * w[5].dot(vee), 0.5 * (last.trace() - 1.0));
-        double q[6] = {q0, q1, q2, q3, q4, q5};
-        if (refine(d, target, options{}, tolerance, q, 8)) {
-          append_new(d, q, out, written);
-        }
-      }
-    }
-    if (spread < 1e-12) {
-      break;
+      z.finish(d, target, c, centre, pairs[2 * k], pairs[2 * k + 1], q2, out, written, capacity);
     }
   }
   return written;
+}
+
+// --- A spherical wrist after two parallel axes ----------------------------
+//
+// An arm whose second and third axes are parallel and whose last three meet,
+// the shape of most industrial arms, KUKA's, ABB's and FANUC's: the wrist
+// centre W is fixed by the target, and the parallel joints move nothing along
+// their direction n, so the first joint alone sets n . W, one equation in its
+// cosine and sine, two solutions. The parallel joints are then a planar arm
+// placing C at W: the third from the distance to the second axis, two
+// solutions, the second from the angle; the wrist as before. Eight at most.
+inline int solve_wrist_parallel(const data& d, const zero_frame& z, const double* position,
+                                const double* rotation, double* out, int capacity) {
+  const auto& w = z.w;
+  const auto& p = z.p;
+  const vector3& c = z.c;
+  const motion target = target_of(position, rotation);
+  const vector3 centre = z.centre_at(target, c);
+  const vector3 n = w[1];
+  // n . (Rot(w0, -q0)(W - p0) + p0) = n . C: (Rot(w0, q0) n) . (W - p0) = n . (C - p0).
+  const vector3 y = centre - p[0];
+  const double nw = w[0].dot(n);
+  double q0s[2];
+  const int n0 = trig_solve((n - nw * w[0]).dot(y), w[0].cross(n).dot(y),
+                            n.dot(c - p[0]) - nw * w[0].dot(y), q0s);
+  int written = 0;
+  for (int i0 = 0; i0 < n0; ++i0) {
+    const double q0 = q0s[i0];
+    const matrix3 r0 = rotation_about(w[0], std::cos(q0), std::sin(q0));
+    // W brought back about the first axis; the parallel joints place C there.
+    const vector3 back = r0.transpose() * y + p[0];
+    // The third joint: the distance across n from the second axis.
+    const vector3 u = c - p[2], e = p[1] - p[2], b = back - p[1];
+    const vector3 ua = u - n * n.dot(u), ea = e - n * n.dot(e), ba = b - n * n.dot(b);
+    double q2s[2];
+    const int n2 = trig_solve(ea.dot(ua), ea.dot(w[2].cross(ua)),
+                              0.5 * (ua.squaredNorm() + ea.squaredNorm() - ba.squaredNorm()), q2s);
+    for (int i2 = 0; i2 < n2 && written < capacity; ++i2) {
+      const double q2 = q2s[i2];
+      const vector3 x = rotation_about(w[2], std::cos(q2), std::sin(q2)) * u + p[2] - p[1];
+      const vector3 xa = x - n * n.dot(x);
+      const double q1 = std::atan2(w[1].dot(xa.cross(ba)), xa.dot(ba));
+      z.finish(d, target, c, centre, q0, q1, q2, out, written, capacity);
+    }
+  }
+  return written;
+}
+
+// The closed forms by shape, the arm itself or, with `reversed`, the arm
+// taken from its tool, which reaches the inverse pose at the same angles in
+// the reverse order.
+enum class closed_shape : int { none = 0, shoulder_pair = 1, parallel_pair = 2 };
+
+inline data reversed_data(const data& d) {
+  const loop l = loop_of(d, true);
+  data r = d;
+  for (int i = 0; i < 6; ++i) {
+    for (int a = 0; a < 3; ++a) {
+      for (int b = 0; b < 3; ++b) {
+        r.rotation[i][3 * a + b] = l.origin[i].r(a, b);
+      }
+      r.translation[i][a] = l.origin[i].t[a];
+      r.axis[i][a] = l.axis[i][a];
+    }
+    r.prismatic[i] = l.prismatic[i];
+  }
+  for (int a = 0; a < 3; ++a) {
+    for (int b = 0; b < 3; ++b) {
+      r.tool_rotation[3 * a + b] = l.tool.r(a, b);
+    }
+    r.tool_translation[a] = l.tool.t[a];
+  }
+  return r;
+}
+
+// An arm ready for its closed form: the arm the form is taken on, reversed
+// if need be, and its frame at the zero configuration, computed once.
+struct closed_arm {
+  closed_shape shape = closed_shape::none;
+  bool reversed = false;
+  data arm;
+  zero_frame frame;
+};
+
+inline closed_arm make_closed(const data& d, closed_shape shape, bool reversed) {
+  closed_arm a;
+  a.shape = shape;
+  a.reversed = reversed;
+  a.arm = reversed ? reversed_data(d) : d;
+  a.frame = zero_frame(a.arm);
+  return a;
+}
+
+inline int solve_closed(const closed_arm& a, const double* position, const double* rotation,
+                        double* out, int capacity) {
+  double p[3], m[9];
+  if (a.reversed) {
+    for (int i = 0; i < 3; ++i) {
+      for (int j = 0; j < 3; ++j) {
+        m[3 * i + j] = rotation[3 * j + i];
+      }
+    }
+    for (int i = 0; i < 3; ++i) {
+      p[i] = -(m[3 * i] * position[0] + m[3 * i + 1] * position[1] + m[3 * i + 2] * position[2]);
+    }
+    position = p;
+    rotation = m;
+  }
+  const int n = a.shape == closed_shape::shoulder_pair
+                    ? solve_pieper(a.arm, a.frame, position, rotation, out, capacity)
+                : a.shape == closed_shape::parallel_pair
+                    ? solve_wrist_parallel(a.arm, a.frame, position, rotation, out, capacity)
+                    : 0;
+  for (int k = 0; a.reversed && k < n; ++k) {
+    std::reverse(out + 6 * k, out + 6 * k + 6);
+  }
+  return n;
+}
+
+inline int solve_closed(const data& d, closed_shape shape, bool reversed, const double* position,
+                        const double* rotation, double* out, int capacity) {
+  return solve_closed(make_closed(d, shape, reversed), position, rotation, out, capacity);
 }
 
 // The arm itself, without virtual joints, for checking a configuration

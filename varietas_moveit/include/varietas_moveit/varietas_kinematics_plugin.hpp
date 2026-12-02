@@ -113,6 +113,10 @@ class VarietasKinematicsPlugin : public kinematics::KinematicsBase {
   bool decoupled() const {
     return solver_ && solver_->wrist() && solver_->wrist()->arm().is_decoupled();
   }
+  // Whether it was solved by a closed form with a spherical wrist in the kernel.
+  bool wrist_in_closed_form() const {
+    return solver_ && solver_->closed_form() != varietas::ik::six_r_kernel::closed_shape::none;
+  }
   // The joints held on an arm of more than six, of the chain, and how many
   // configurations a pose can have.
   const std::vector<std::size_t>& held_joints() const { return free_; }

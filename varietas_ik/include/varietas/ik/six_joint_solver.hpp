@@ -57,6 +57,12 @@ class six_joint_solver {
 
   // For logs: which route, and for the wrist, how its arm was solved.
   std::string description() const {
+    if (closed_ != six_r_kernel::closed_shape::none) {
+      return std::string(closed_ == six_r_kernel::closed_shape::shoulder_pair
+                             ? "closed form for a shoulder pair and a wrist"
+                             : "closed form for two parallel axes and a wrist") +
+             (from_tool_ ? ", taken from the tool" : "");
+    }
     if (route_ == route::wrist) {
       return std::string(from_tool_ ? "split at the shoulder, taken from the tool, arm "
                                     : "split at the wrist, arm ") +
@@ -71,7 +77,8 @@ class six_joint_solver {
   }
 
   std::size_t max_configurations() const {
-    return route_ == route::wrist      ? wrist_->max_configurations()
+    return closed_ != six_r_kernel::closed_shape::none ? 8
+           : route_ == route::wrist                     ? wrist_->max_configurations()
            : route_ == route::parallel ? 8
                                        : general_->max_configurations();
   }
@@ -82,6 +89,9 @@ class six_joint_solver {
   int solve(const double* position, const double* rotation, double* out, int capacity) const {
     if (route_ == route::parallel) {
       return six_r_kernel::solve_parallel(*parallel_, position, rotation, out, capacity);
+    }
+    if (closed_ != six_r_kernel::closed_shape::none) {
+      return six_r_kernel::solve_closed(closed_arm_, position, rotation, out, capacity);
     }
     if (route_ == route::wrist) {
       const int n = from_tool_ ? solve_from_tool(position, rotation, out, capacity)
@@ -94,6 +104,9 @@ class six_joint_solver {
 
   // Whether the wrist route splits the arm at its shoulder, taken from the tool.
   bool from_tool() const noexcept { return from_tool_; }
+
+  // The kernel's closed form the arm takes, if it takes one.
+  six_r_kernel::closed_shape closed_form() const noexcept { return closed_; }
 
   // Newton's steps from `seed` to the pose; true, with the configuration in
   // `out`, if they reach it.
@@ -128,6 +141,21 @@ class six_joint_solver {
 
     six_joint_solver s;
     s.arm_ = kernel_arm(folded);
+    // A spherical wrist or shoulder with a shoulder pair or two parallel axes
+    // before it: a closed form in the kernel, nothing to build.
+    if (revolute) {
+      using shape = six_r_kernel::closed_shape;
+      s.closed_ = closed_shape_of(folded);
+      if (s.closed_ == shape::none) {
+        s.closed_ = closed_shape_of(parallel_detail::reversed(folded));
+        s.from_tool_ = s.closed_ != shape::none;
+      }
+      if (s.closed_ != shape::none) {
+        s.route_ = route::wrist;
+        s.closed_arm_ = six_r_kernel::make_closed(s.arm_, s.closed_, s.from_tool_);
+        return s;
+      }
+    }
     std::string wrist_why = "a prismatic joint has no wrist to split at";
     if (revolute) {
       s.wrist_ = build_wrist_solver(robot, &wrist_why);
@@ -212,6 +240,8 @@ class six_joint_solver {
 
   route route_ = route::wrist;
   bool from_tool_ = false;
+  six_r_kernel::closed_shape closed_ = six_r_kernel::closed_shape::none;
+  six_r_kernel::closed_arm closed_arm_;
   six_r_kernel::data arm_;
   std::optional<runtime_wrist_solver> wrist_;
   std::optional<general_6r_solver> general_;

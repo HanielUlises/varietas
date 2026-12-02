@@ -203,9 +203,10 @@ TEST(PluginRoutes, AnArmWithAWristCentreIsSplitAndOneWithParallelAxesIsInClosedF
     ASSERT_TRUE(plugin.initialize(node, *model, "manipulator", "base_link",
                                   {ur ? "tool0" : "flange"}, 0.1));
     // An arm of the Universal Robots shape has three parallel axes and its
-    // last two meeting, and is solved in closed form.
+    // last two meeting, and the industrial arm two parallel axes and a
+    // spherical wrist: each is solved in closed form.
     EXPECT_EQ(plugin.parallel(), ur);
-    EXPECT_EQ(plugin.decoupled(), !ur);
+    EXPECT_EQ(plugin.wrist_in_closed_form(), !ur);
   }
 }
 

@@ -94,11 +94,11 @@ inline std::string held_statements(const six_r_kernel::held_arm& h, const std::s
   for (int c = 0; c < h.base.cut_count; ++c) {
     out << "    " << name << ".varies[" << c << "] = " << (h.varies[c] ? "true" : "false") << ";\n";
   }
-  if (h.pieper) {
-    out << "    " << name << ".pieper = true;\n";
+  if (h.closed != 0) {
+    out << "    " << name << ".closed = " << h.closed << ";\n";
   }
-  if (h.pieper_reversed) {
-    out << "    " << name << ".pieper_reversed = true;\n";
+  if (h.closed_reversed) {
+    out << "    " << name << ".closed_reversed = true;\n";
   }
   out << data_statements(h.base, name + ".base");
   return out.str();

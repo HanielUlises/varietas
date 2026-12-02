@@ -5,6 +5,25 @@ Changelog
 Unreleased
 ==========
 
+.. rubric:: Closed forms in the kernel
+
+* ``six_r_kernel::solve_closed`` and ``closed_arm``: the closed forms with a
+  spherical wrist, by shape, ``closed_shape``, either way round. A shoulder
+  pair, the first two axes meeting, as before; and two parallel axes, the
+  second and third, across the first, the shape of most industrial arms: the
+  first joint from the wrist centre's component along the parallel axes, the
+  third from its distance to the second axis, the second from the angle, the
+  wrist as a rotation. ``closed_shape_of`` decides the shape exactly.
+  ``six_joint_solver`` takes them first, with the frame at the zero
+  configuration computed once, and held arms take them where the six's shape
+  is the same at two held values, emitted headers with them.
+* A configuration from a closed form is checked by where it puts the wrist
+  centre and whether its last turn is a turn, and taken through Newton's steps
+  only if it fails, near a boundary of a subproblem; the duplicate check no
+  longer calls ``std::remainder``. Against IKFast's generated solver for the
+  KUKA KR6 R900, varietas went from 11.4 µs a pose to about 3, IKFast taking
+  3.1, with the same solution set at every one of 2000 poses.
+
 .. rubric:: Spherical shoulders and held ends
 
 * ``six_joint_solver`` splits an arm whose first three axes meet at its

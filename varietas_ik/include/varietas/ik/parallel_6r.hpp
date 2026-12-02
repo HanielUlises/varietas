@@ -98,6 +98,51 @@ inline chain<rational> reversed(const chain<rational>& folded) {
 
 }  // namespace parallel_detail
 
+// The closed form with a spherical wrist that six revolute joints admit,
+// taken as they are: their last three axes meeting, and either their first
+// two meeting with the third through neither point, or their second and third
+// parallel and distinct, across the first, with the wrist centre off the
+// third. Exact, at the zero configuration.
+inline six_r_kernel::closed_shape closed_shape_of(const chain<rational>& six) {
+  using parallel_detail::cross;
+  using parallel_detail::dot;
+  using shape = six_r_kernel::closed_shape;
+  if (six.joints().size() != 6) {
+    return shape::none;
+  }
+  std::vector<vector3<rational>> w, p;
+  rigid_transform<rational> f = rigid_transform<rational>::identity();
+  for (const auto& j : six.joints()) {
+    if (j.type != joint_type::revolute) {
+      return shape::none;
+    }
+    f = f * j.origin;
+    w.push_back(f.rotation() * j.axis);
+    p.push_back(f.translation());
+  }
+  // Where axes i and j meet, if they do and are not parallel.
+  const auto meet = [&](std::size_t i, std::size_t j) -> std::optional<vector3<rational>> {
+    const auto n = cross(w[i], w[j]);
+    if (n.is_zero() || dot(p[j] - p[i], n) != 0) {
+      return std::nullopt;
+    }
+    const rational t = dot(cross(p[j] - p[i], w[j]), n) / dot(n, n);
+    return p[i] + t * w[i];
+  };
+  const auto c = meet(3, 4), c5 = meet(4, 5);
+  if (!c || !c5 || *c != *c5 || cross(*c - p[2], w[2]).is_zero()) {
+    return shape::none;
+  }
+  if (const auto s = meet(0, 1); s && !cross(*s - p[2], w[2]).is_zero()) {
+    return shape::shoulder_pair;
+  }
+  if (cross(w[1], w[2]).is_zero() && !cross(w[0], w[1]).is_zero() &&
+      !cross(p[2] - p[1], w[1]).is_zero()) {
+    return shape::parallel_pair;
+  }
+  return shape::none;
+}
+
 // The closed form's constants for the arm, either way round, or nothing.
 inline std::optional<six_r_kernel::parallel_arm> parallel_form(const chain<rational>& robot) {
   const chain<rational> folded = robot.fold_fixed_joints();
