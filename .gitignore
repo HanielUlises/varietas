@@ -10,6 +10,7 @@ compile_commands.json
 # copied into docs/figures.
 tools/figures/data/
 tools/figures/export
+tools/figures/export_og
 tools/figures/log.txt
 tools/figures/*.pdf
 tools/figures/*.png
