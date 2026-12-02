@@ -47,8 +47,10 @@ refuses, the last being the largest part, and deliberately.
      - complete
    * - Six joints of any shape by elimination, full pose
      - complete, every configuration, a tenth of a millisecond a pose
+   * - More than six joints, some held (free joints)
+     - complete, in process, as a header and in MoveIt
    * - MoveIt kinematics plugin
-     - complete, any six revolute joints
+     - complete, six revolute joints or more
    * - Pose inverse kinematics at a given target
      - complete, to six joints
    * - Modular gcd over :math:`\Q(\p)`
@@ -212,12 +214,17 @@ milliseconds, and its header is several times cheaper to call.
 Against a real robot
 ====================
 
-Run against the KUKA iiwa in ``varietas_urdf/test/data``, the pipeline mostly
-declines, and the way it declines is the useful part.
+Run against the KUKA iiwa in ``varietas_urdf/test/data``, the parametric path
+declines, and the way it declines is the useful part; the arm itself is solved
+another way.
 
 The chain recovers exactly, with the audit moving no joint by more than
 :math:`5\times10^{-12}` radians, and then has **seven joints**, which is four
 more than a tool position can constrain, so ``urdf_codegen`` says so and stops.
+With ``--elimination --free lbr_iiwa_joint_3`` it holds the third joint, as
+IKFast holds a free joint, and writes a header for the full pose, eight
+configurations for each value of the held joint (:doc:`guide/general_6r`);
+the MoveIt plugin does the same and sweeps the held joint.
 
 Truncating the chain does not rescue it either. Taking the tip to be
 ``lbr_iiwa_link_3`` gives three joints, but that link's frame is the third
@@ -227,10 +234,10 @@ joints, the reduced system comes out positive-dimensional, and the dimension
 check catches it in about half a second. **There is no link boundary on this arm
 where a well-posed three-joint positioning problem appears.**
 
-That is a fair summary of the present reach of the parametric path, which is a tool
-for positioning subsystems of up to three joints, not for a seven-axis
+That is a fair summary of the reach of the parametric path, which is a tool for
+positioning subsystems of up to three joints, not for a seven-axis
 manipulator, and the thing it does well is refuse promptly and say which of the
-three reasons applies.
+three reasons applies. Full poses of whole arms are the elimination's.
 
 The fixed-pose path
 ===================

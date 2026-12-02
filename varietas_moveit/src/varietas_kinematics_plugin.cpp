@@ -48,9 +48,9 @@ bool VarietasKinematicsPlugin::initialize(const rclcpp::Node::SharedPtr& node,
     return false;
   }
   const auto& active = group_->getActiveJointModels();
-  if (active.size() != 6) {
+  if (active.size() < 6) {
     RCLCPP_ERROR(kLogger, "group '%s' has %zu active joints; this plugin solves arms of six "
-                         "revolute joints",
+                         "revolute joints or more, the joints beyond six held",
                  group_name.c_str(), active.size());
     return false;
   }
@@ -73,13 +73,74 @@ bool VarietasKinematicsPlugin::initialize(const rclcpp::Node::SharedPtr& node,
     return false;
   }
 
+  // Held in a variable: iterating fold_fixed_joints().joints() directly would
+  // walk the joints of a temporary chain destroyed before the loop begins.
+  const varietas::chain<varietas::rational> folded = exact.fold_fixed_joints();
+  const std::size_t joints = folded.joints().size();
   const auto start = std::chrono::steady_clock::now();
   std::string why;
-  solver_ = varietas::ik::six_joint_solver::build(exact, &why);
-  if (!solver_) {
+  std::string route;
+  solver_.reset();
+  redundant_.reset();
+  free_.clear();
+  if (joints == 6) {
+    solver_ = varietas::ik::six_joint_solver::build(exact, &why);
+    if (solver_) {
+      route = solver_->description();
+    }
+  } else {
+    // The joints held, as IKFast's free joints: named by the parameter
+    // free_joints, or else the first that works, trying the joints of an arm
+    // of seven in the order the turn of the upper arm comes first.
+    std::vector<std::string> named;
+    lookupParam(node, "free_joints", named, std::vector<std::string>{});
+    std::vector<std::vector<std::size_t>> tries;
+    if (!named.empty()) {
+      std::vector<std::size_t> chosen;
+      for (const auto& name : named) {
+        for (std::size_t i = 0; i < joints; ++i) {
+          if (folded.joints()[i].name == name) {
+            chosen.push_back(i);
+          }
+        }
+      }
+      tries.push_back(chosen);
+    } else {
+      std::vector<std::size_t> order;
+      for (const std::size_t i : {2u, 3u, 1u, 4u, 5u, 0u, 6u}) {
+        if (i < joints) {
+          order.push_back(i);
+        }
+      }
+      for (std::size_t i = 7; i < joints; ++i) {
+        order.push_back(i);
+      }
+      const std::size_t held = joints - 6;
+      for (std::size_t s = 0; s + held <= order.size(); ++s) {
+        tries.emplace_back(order.begin() + static_cast<std::ptrdiff_t>(s),
+                           order.begin() + static_cast<std::ptrdiff_t>(s + held));
+      }
+    }
+    for (const auto& t : tries) {
+      redundant_ = varietas::ik::redundant_solver::build(exact, t, &why);
+      if (redundant_) {
+        free_ = redundant_->free_joints();
+        break;
+      }
+    }
+    if (redundant_) {
+      route = "solved by elimination with " + std::to_string(free_.size()) + " joint" +
+              (free_.size() == 1 ? "" : "s") + " held:";
+      for (const std::size_t f : free_) {
+        route += " " + folded.joints()[f].name;
+      }
+    }
+  }
+  if (!solver_ && !redundant_) {
     RCLCPP_ERROR(kLogger, "group '%s' was refused: %s", group_name.c_str(), why.c_str());
     return false;
   }
+  discretization_ = search_discretization > 0.0 ? search_discretization : 0.1;
   const double seconds =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 
@@ -89,9 +150,6 @@ bool VarietasKinematicsPlugin::initialize(const rclcpp::Node::SharedPtr& node,
   const auto bounds = group_->getActiveJointModelsBounds();
   limits_ = varietas::ik::joint_limits{};
   group_index_.clear();
-  // Held in a variable: iterating fold_fixed_joints().joints() directly would
-  // walk the joints of a temporary chain destroyed before the loop begins.
-  const varietas::chain<varietas::rational> folded = exact.fold_fixed_joints();
   for (const auto& j : folded.joints()) {
     if (!j.is_actuated()) {
       continue;
@@ -101,6 +159,7 @@ bool VarietasKinematicsPlugin::initialize(const rclcpp::Node::SharedPtr& node,
       RCLCPP_ERROR(kLogger, "joint '%s' of the chain is not an active joint of group '%s'",
                    j.name.c_str(), group_name.c_str());
       solver_.reset();
+      redundant_.reset();
       return false;
     }
     const auto index = static_cast<std::size_t>(it - group_names.begin());
@@ -113,16 +172,38 @@ bool VarietasKinematicsPlugin::initialize(const rclcpp::Node::SharedPtr& node,
 
   joint_names_ = group_names;
   link_names_ = {tip};
+  if (redundant_) {
+    std::vector<unsigned int> held;
+    for (const std::size_t f : free_) {
+      held.push_back(static_cast<unsigned int>(group_index_[f]));
+    }
+    setRedundantJoints(held);
+  }
   RCLCPP_INFO(kLogger, "group '%s': %s, in %.3f s; up to %zu configurations a pose",
-              group_name.c_str(), solver_->description().c_str(), seconds,
-              solver_->max_configurations());
+              group_name.c_str(), route.c_str(), seconds, max_configurations());
   return true;
+}
+
+std::size_t VarietasKinematicsPlugin::max_configurations() const {
+  return solver_ ? solver_->max_configurations()
+                 : redundant_ ? redundant_->max_configurations() : 0;
 }
 
 std::vector<std::vector<double>> VarietasKinematicsPlugin::solve_all(
     const geometry_msgs::msg::Pose& pose, const std::vector<double>& seed) const {
+  std::vector<double> held;
+  for (const std::size_t f : free_) {
+    const std::size_t g = group_index_[f];
+    held.push_back(g < seed.size() ? seed[g] : 0.0);
+  }
+  return solve_all_held(pose, seed, held);
+}
+
+std::vector<std::vector<double>> VarietasKinematicsPlugin::solve_all_held(
+    const geometry_msgs::msg::Pose& pose, const std::vector<double>& seed,
+    const std::vector<double>& held) const {
   std::vector<std::vector<double>> out;
-  if (!solver_) {
+  if (!solver_ && !redundant_) {
     return out;
   }
   const Eigen::Quaterniond q(pose.orientation.w, pose.orientation.x, pose.orientation.y,
@@ -136,25 +217,50 @@ std::vector<std::vector<double>> VarietasKinematicsPlugin::solve_all(
     }
   }
 
-  const std::size_t capacity = solver_->max_configurations();
-  std::vector<double> raw(capacity * 6);
-  int found = solver_->solve(position, rotation, raw.data(), static_cast<int>(capacity));
+  const std::size_t n = group_index_.size();
+  const std::size_t capacity = max_configurations();
+  std::vector<double> raw(capacity * n);
+  int found = solver_ ? solver_->solve(position, rotation, raw.data(), static_cast<int>(capacity))
+                      : redundant_->solve(held.data(), position, rotation, raw.data(),
+                                          static_cast<int>(capacity));
   if (found <= 0 && seed.size() == joint_names_.size()) {
     // Nothing at a pose that may yet be reachable: the corner where the elbow
-    // is straight and the wrist singular at once. Newton's steps from the
-    // seed, which find a configuration when the seed is near one.
-    double from[6];
-    for (std::size_t c = 0; c < 6; ++c) {
+    // is straight and the wrist singular at once. Damped steps from the seed,
+    // which find a configuration when the seed is near one.
+    std::vector<double> from(n);
+    for (std::size_t c = 0; c < n; ++c) {
       from[c] = seed[group_index_[c]];
     }
-    found = solver_->refine_from(from, position, rotation, raw.data()) ? 1 : 0;
+    if (solver_) {
+      found = solver_->refine_from(from.data(), position, rotation, raw.data()) ? 1 : 0;
+    } else {
+      std::vector<double> six;
+      for (std::size_t c = 0; c < n; ++c) {
+        if (std::find(free_.begin(), free_.end(), c) == free_.end()) {
+          six.push_back(from[c]);
+        }
+      }
+      double reached[6];
+      found = varietas::ik::six_r_kernel::refine_from(redundant_->held(held.data()), position,
+                                                      rotation, six.data(), reached)
+                  ? 1
+                  : 0;
+      if (found == 1) {
+        std::size_t next = 0;
+        std::size_t h = 0;
+        for (std::size_t c = 0; c < n; ++c) {
+          const bool is_free = std::find(free_.begin(), free_.end(), c) != free_.end();
+          raw[c] = is_free ? held[h++] : reached[next++];
+        }
+      }
+    }
   }
   for (int k = 0; k < found; ++k) {
-    std::vector<double> configuration(6, 0.0);
+    std::vector<double> configuration(n, 0.0);
     bool reachable = true;
-    for (std::size_t c = 0; c < 6 && reachable; ++c) {
+    for (std::size_t c = 0; c < n && reachable; ++c) {
       const std::size_t g = group_index_[c];
-      const double angle = raw[static_cast<std::size_t>(k) * 6 + c];
+      const double angle = raw[static_cast<std::size_t>(k) * n + c];
       const double near = g < seed.size() ? seed[g] : 0.0;
       // Of the angle's representatives a whole turn apart, the one inside the
       // range nearest the seed, so that a joint that can reach an angle two
@@ -202,34 +308,86 @@ bool VarietasKinematicsPlugin::search(const geometry_msgs::msg::Pose& ik_pose,
                                       const std::vector<double>* consistency_limits,
                                       std::vector<double>& solution,
                                       const IKCallbackFn* solution_callback,
-                                      moveit_msgs::msg::MoveItErrorCodes& error_code) const {
-  if (!solver_) {
+                                      moveit_msgs::msg::MoveItErrorCodes& error_code,
+                                      double timeout) const {
+  if (!solver_ && !redundant_) {
     error_code.val = moveit_msgs::msg::MoveItErrorCodes::FAILURE;
     return false;
   }
-  for (const auto& candidate : solve_all(ik_pose, ik_seed_state)) {
+  const auto accept = [&](const std::vector<double>& candidate) {
     if (consistency_limits != nullptr && !consistency_limits->empty()) {
-      bool consistent = true;
       for (std::size_t i = 0; i < candidate.size() && i < consistency_limits->size(); ++i) {
         if (std::abs(candidate[i] - ik_seed_state[i]) > (*consistency_limits)[i]) {
-          consistent = false;
-          break;
+          return false;
         }
-      }
-      if (!consistent) {
-        continue;
       }
     }
     if (solution_callback != nullptr && *solution_callback) {
       moveit_msgs::msg::MoveItErrorCodes verdict;
       (*solution_callback)(ik_pose, candidate, verdict);
       if (verdict.val != moveit_msgs::msg::MoveItErrorCodes::SUCCESS) {
-        continue;  // rejected, say for a collision; the next configuration may do
+        return false;  // rejected, say for a collision; the next configuration may do
       }
     }
-    solution = candidate;
-    error_code.val = moveit_msgs::msg::MoveItErrorCodes::SUCCESS;
     return true;
+  };
+
+  // The held values to try: the seed's, and with a timeout, those around it,
+  // a discretisation step at a time outward, in rings, within the held
+  // joints' ranges, as MoveIt sweeps a redundant joint.
+  std::vector<double> centre;
+  for (const std::size_t f : free_) {
+    const std::size_t g = group_index_[f];
+    centre.push_back(g < ik_seed_state.size() ? ik_seed_state[g] : 0.0);
+  }
+  const auto deadline = std::chrono::steady_clock::now() +
+                        std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                            std::chrono::duration<double>(timeout > 0.0 ? timeout : 0.0));
+  const auto in_range = [&](std::size_t k, double v) {
+    const std::size_t c = free_[k];
+    return limits_.limited[c] ? v >= limits_.lower[c] - 1e-9 && v <= limits_.upper[c] + 1e-9
+                              : std::abs(v - centre[k]) <= kTurn / 2.0;
+  };
+  const int reach = free_.empty() || timeout <= 0.0
+                        ? 0
+                        : static_cast<int>(std::ceil(kTurn / discretization_));
+  std::vector<double> held(free_.size());
+  for (int ring = 0; ring <= reach; ++ring) {
+    bool any = false;
+    // Every offset vector whose largest entry in size is `ring`.
+    std::vector<int> offset(free_.size(), -ring);
+    while (true) {
+      int largest = 0;
+      for (const int o : offset) {
+        largest = std::max(largest, std::abs(o));
+      }
+      bool inside = largest == ring;
+      for (std::size_t k = 0; k < free_.size() && inside; ++k) {
+        held[k] = centre[k] + offset[k] * discretization_;
+        inside = in_range(k, held[k]);
+      }
+      if (inside) {
+        any = true;
+        for (const auto& candidate : solve_all_held(ik_pose, ik_seed_state, held)) {
+          if (accept(candidate)) {
+            solution = candidate;
+            error_code.val = moveit_msgs::msg::MoveItErrorCodes::SUCCESS;
+            return true;
+          }
+        }
+      }
+      std::size_t k = 0;
+      while (k < offset.size() && ++offset[k] > ring) {
+        offset[k] = -ring;
+        ++k;
+      }
+      if (k == offset.size()) {
+        break;
+      }
+    }
+    if (free_.empty() || (!any && ring > 0) || std::chrono::steady_clock::now() > deadline) {
+      break;
+    }
   }
   error_code.val = moveit_msgs::msg::MoveItErrorCodes::NO_IK_SOLUTION;
   return false;
@@ -240,7 +398,7 @@ bool VarietasKinematicsPlugin::getPositionIK(const geometry_msgs::msg::Pose& ik_
                                              std::vector<double>& solution,
                                              moveit_msgs::msg::MoveItErrorCodes& error_code,
                                              const kinematics::KinematicsQueryOptions&) const {
-  return search(ik_pose, ik_seed_state, nullptr, solution, nullptr, error_code);
+  return search(ik_pose, ik_seed_state, nullptr, solution, nullptr, error_code, 0.0);
 }
 
 bool VarietasKinematicsPlugin::getPositionIK(const std::vector<geometry_msgs::msg::Pose>& ik_poses,
@@ -257,7 +415,7 @@ bool VarietasKinematicsPlugin::getPositionIK(const std::vector<geometry_msgs::ms
     result.kinematic_error = kinematics::KinematicErrors::MULTIPLE_TIPS_NOT_SUPPORTED;
     return false;
   }
-  solutions = solve_all(ik_poses.front(), ik_seed_state);
+  solutions = solve_all(ik_poses.front(), ik_seed_state);  // at the seed's held values
   result.kinematic_error = solutions.empty() ? kinematics::KinematicErrors::NO_SOLUTION
                                              : kinematics::KinematicErrors::OK;
   // Every configuration there is was examined, so the search was complete.
@@ -267,41 +425,41 @@ bool VarietasKinematicsPlugin::getPositionIK(const std::vector<geometry_msgs::ms
 
 bool VarietasKinematicsPlugin::searchPositionIK(const geometry_msgs::msg::Pose& ik_pose,
                                                 const std::vector<double>& ik_seed_state,
-                                                double, std::vector<double>& solution,
+                                                double timeout, std::vector<double>& solution,
                                                 moveit_msgs::msg::MoveItErrorCodes& error_code,
                                                 const kinematics::KinematicsQueryOptions&) const {
-  return search(ik_pose, ik_seed_state, nullptr, solution, nullptr, error_code);
+  return search(ik_pose, ik_seed_state, nullptr, solution, nullptr, error_code, timeout);
 }
 
 bool VarietasKinematicsPlugin::searchPositionIK(const geometry_msgs::msg::Pose& ik_pose,
                                                 const std::vector<double>& ik_seed_state,
-                                                double,
+                                                double timeout,
                                                 const std::vector<double>& consistency_limits,
                                                 std::vector<double>& solution,
                                                 moveit_msgs::msg::MoveItErrorCodes& error_code,
                                                 const kinematics::KinematicsQueryOptions&) const {
-  return search(ik_pose, ik_seed_state, &consistency_limits, solution, nullptr, error_code);
+  return search(ik_pose, ik_seed_state, &consistency_limits, solution, nullptr, error_code, timeout);
 }
 
 bool VarietasKinematicsPlugin::searchPositionIK(const geometry_msgs::msg::Pose& ik_pose,
                                                 const std::vector<double>& ik_seed_state,
-                                                double, std::vector<double>& solution,
+                                                double timeout, std::vector<double>& solution,
                                                 const IKCallbackFn& solution_callback,
                                                 moveit_msgs::msg::MoveItErrorCodes& error_code,
                                                 const kinematics::KinematicsQueryOptions&) const {
-  return search(ik_pose, ik_seed_state, nullptr, solution, &solution_callback, error_code);
+  return search(ik_pose, ik_seed_state, nullptr, solution, &solution_callback, error_code, timeout);
 }
 
 bool VarietasKinematicsPlugin::searchPositionIK(const geometry_msgs::msg::Pose& ik_pose,
                                                 const std::vector<double>& ik_seed_state,
-                                                double,
+                                                double timeout,
                                                 const std::vector<double>& consistency_limits,
                                                 std::vector<double>& solution,
                                                 const IKCallbackFn& solution_callback,
                                                 moveit_msgs::msg::MoveItErrorCodes& error_code,
                                                 const kinematics::KinematicsQueryOptions&) const {
   return search(ik_pose, ik_seed_state, &consistency_limits, solution, &solution_callback,
-                error_code);
+                error_code, timeout);
 }
 
 bool VarietasKinematicsPlugin::getPositionFK(const std::vector<std::string>& link_names,

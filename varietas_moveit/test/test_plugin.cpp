@@ -234,6 +234,82 @@ TEST(PluginRoutes, TheElbowStraightAndTheWristSingularAreReachedFromANearSeed) {
   }
 }
 
+// The KUKA iiwa: seven joints, one held. Seeded at the configuration a pose
+// came from, that configuration comes back, with its held joint where the
+// seed had it. From a random seed, searchPositionIK sweeps the held joint
+// outward until it finds a configuration inside the ranges.
+class Redundant : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    model_ = iiwa_robot_model();
+    ASSERT_TRUE(model_) << "the iiwa's URDF or SRDF did not load";
+    node_ = std::make_shared<rclcpp::Node>("test_varietas_redundant");
+    ASSERT_TRUE(plugin_.initialize(node_, *model_, "manipulator", "lbr_iiwa_link_0",
+                                   {"lbr_iiwa_link_7"}, 0.05));
+    group_ = model_->getJointModelGroup("manipulator");
+  }
+
+  std::vector<double> random_configuration(random_numbers::RandomNumberGenerator& generator) const {
+    moveit::core::RobotState state(model_);
+    state.setToRandomPositions(group_, generator);
+    std::vector<double> q;
+    state.copyJointGroupPositions(group_, q);
+    return q;
+  }
+
+  geometry_msgs::msg::Pose pose_of(const std::vector<double>& q) {
+    std::vector<geometry_msgs::msg::Pose> poses;
+    EXPECT_TRUE(plugin_.getPositionFK({"lbr_iiwa_link_7"}, q, poses));
+    return poses.front();
+  }
+
+  moveit::core::RobotModelPtr model_;
+  rclcpp::Node::SharedPtr node_;
+  varietas_moveit::VarietasKinematicsPlugin plugin_;
+  const moveit::core::JointModelGroup* group_ = nullptr;
+};
+
+TEST_F(Redundant, OneJointIsHeldAndItIsAMoveItRedundantJoint) {
+  EXPECT_EQ(plugin_.held_joints().size(), 1u);
+  std::vector<unsigned int> redundant;
+  plugin_.getRedundantJoints(redundant);
+  EXPECT_EQ(redundant.size(), 1u);
+}
+
+TEST_F(Redundant, SeededAtTheConfigurationItIsReturned) {
+  random_numbers::RandomNumberGenerator generator(17u);
+  for (int trial = 0; trial < 500; ++trial) {
+    const auto original = random_configuration(generator);
+    std::vector<double> solution;
+    moveit_msgs::msg::MoveItErrorCodes code;
+    ASSERT_TRUE(plugin_.getPositionIK(pose_of(original), original, solution, code))
+        << "trial " << trial;
+    for (std::size_t i = 0; i < original.size(); ++i) {
+      EXPECT_NEAR(solution[i], original[i], 1e-6) << "trial " << trial << " joint " << i;
+    }
+  }
+}
+
+TEST_F(Redundant, FromAnySeedTheSearchFindsAConfiguration) {
+  random_numbers::RandomNumberGenerator generator(23u);
+  int solved = 0;
+  const int trials = 300;
+  for (int trial = 0; trial < trials; ++trial) {
+    const auto pose = pose_of(random_configuration(generator));
+    const auto seed = random_configuration(generator);
+    std::vector<double> solution;
+    moveit_msgs::msg::MoveItErrorCodes code;
+    if (plugin_.searchPositionIK(pose, seed, 1.0, solution, code)) {
+      ++solved;
+      const auto reached = pose_of(solution);
+      EXPECT_NEAR(reached.position.x, pose.position.x, 2e-8);
+      EXPECT_NEAR(reached.position.y, pose.position.y, 2e-8);
+      EXPECT_NEAR(reached.position.z, pose.position.z, 2e-8);
+    }
+  }
+  EXPECT_EQ(solved, trials);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {

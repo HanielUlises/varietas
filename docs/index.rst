@@ -84,10 +84,10 @@ violated.
    parametric path solves **tool positions of up to three joints**, and full
    poses of **any arm of six revolute joints**: split at the wrist where its
    last three axes meet, which is most industrial arms, and by elimination
-   otherwise. The fixed-pose path solves one pose exactly, in seconds at six
-   joints. A seven-axis manipulator is not a target this library can serve
-   today; see :doc:`status` for exactly why and :doc:`roadmap` for what would
-   change it.
+   otherwise; and arms of seven joints or more with the joints beyond six
+   held, as IKFast's free joints are. The fixed-pose path solves one pose
+   exactly, in seconds at six joints. See :doc:`status` for exactly what is
+   done and :doc:`roadmap` for what is not.
 
 .. toctree::
    :maxdepth: 2

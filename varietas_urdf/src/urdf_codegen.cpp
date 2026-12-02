@@ -3,6 +3,7 @@
 // Usage: urdf_codegen <file.urdf> <output.hpp> [--tip L] [--root L]
 //                     [--coords xy|xz|yz|xyz] [--name N] [--namespace NS]
 //                     [--matrices-only] [--reconstruct] [--wrist] [--elimination]
+//                     [--free J[,J...]]
 //
 // This is the whole pipeline as a command. The URDF is read and made exact,
 // the chain is posed with the target adjoined to the coefficient field, one
@@ -33,7 +34,9 @@
 // them: an arm of the Universal Robots shape, or one of no special shape. The
 // header solves the full pose by the elimination of Raghavan and Roth, with
 // the arm's side of the cuts of its loop computed here exactly over Q, and
-// carries its own kernel, so it needs Eigen and nothing else.
+// carries its own kernel, so it needs Eigen and nothing else. An arm of more
+// than six joints is solved with the joints --free names held, as IKFast's
+// free joints are, their values the first arguments of the header's solve().
 
 #include <array>
 #include <cstddef>
@@ -49,6 +52,7 @@
 #include "varietas/ik/emit_decoupled.hpp"
 #include "varietas/ik/emit_general_6r.hpp"
 #include "varietas/ik/general_6r_solver.hpp"
+#include "varietas/ik/redundant.hpp"
 #include "varietas/ik/parametric_ik.hpp"
 #include "varietas/ik/reconstructed_ik.hpp"
 #include "varietas/ik/spherical_wrist.hpp"
@@ -69,6 +73,7 @@ struct options {
   bool reconstruct = false;
   bool wrist = false;
   bool elimination = false;
+  std::string free;  // comma-separated joint names, with --elimination
 };
 
 bool parse(int argc, char** argv, options& out) {
@@ -100,6 +105,8 @@ bool parse(int argc, char** argv, options& out) {
       out.wrist = true;
     } else if (arg == "--elimination") {
       out.elimination = true;
+    } else if (arg == "--free") {
+      out.free = value("--free");
     } else if (arg == "--matrices-only") {
       out.runtime = varietas::codegen::runtime_kind::matrices_only;
     } else if (!arg.empty() && arg[0] == '-') {
@@ -318,13 +325,66 @@ int run_wrist(const varietas::chain<varietas::rational>& robot, const options& o
   return 0;
 }
 
-// Six joints and a full pose, by elimination.
+// Six joints and a full pose, by elimination; with --free, more than six,
+// the named joints held.
 int run_elimination(const varietas::chain<varietas::rational>& robot, const options& opts) {
   if (opts.runtime != varietas::codegen::runtime_kind::eigen) {
     std::fprintf(stderr, "refused: --elimination emits a solver that needs Eigen's eigensolver, "
                          "so it cannot be combined with --matrices-only\n");
     return 1;
   }
+  varietas::codegen::emit_options emit_options;
+  emit_options.name = opts.name;
+  emit_options.name_space = opts.name_space;
+  const varietas::chain<varietas::rational> folded = robot.fold_fixed_joints();
+  const std::size_t joints = folded.joints().size();
+
+  if (joints > 6 || !opts.free.empty()) {
+    std::vector<std::size_t> held;
+    std::string rest = opts.free;
+    while (!rest.empty()) {
+      const std::size_t comma = rest.find(',');
+      const std::string name = rest.substr(0, comma);
+      rest = comma == std::string::npos ? "" : rest.substr(comma + 1);
+      bool known = false;
+      for (std::size_t i = 0; i < joints; ++i) {
+        if (folded.joints()[i].name == name) {
+          held.push_back(i);
+          known = true;
+        }
+      }
+      if (!known) {
+        std::fprintf(stderr, "refused: --free names %s, which is not a moving joint of the chain\n",
+                     name.c_str());
+        return 1;
+      }
+    }
+    if (joints > 6 && held.size() != joints - 6) {
+      std::fprintf(stderr, "refused: an arm of %zu joints needs --free to name %zu of them\n",
+                   joints, joints - 6);
+      return 1;
+    }
+    std::string why;
+    const auto solver = varietas::ik::redundant_solver::build(robot, held, &why);
+    if (!solver) {
+      std::fprintf(stderr, "refused: %s\n", why.c_str());
+      return 1;
+    }
+    std::printf("held             %s\n", opts.free.c_str());
+    std::printf("configurations   %zu at a general pose with those held\n",
+                solver->max_configurations());
+    emit_options.source_note = "Inverse kinematics of " + robot.name() + " for a full pose, from " +
+                               opts.urdf + ", by elimination with " + opts.free +
+                               " held. solve() takes their values first; returns joint angles "
+                               "in radians.";
+    if (!write(opts.output, varietas::ik::emit_general_6r(*solver, robot, emit_options))) {
+      return 1;
+    }
+    std::printf("wrote            %s (%s solves position and orientation)\n", opts.output.c_str(),
+                opts.name.c_str());
+    return 0;
+  }
+
   std::string why;
   const auto solver = varietas::ik::general_6r_solver::build(robot, &why);
   if (!solver) {
@@ -339,10 +399,6 @@ int run_elimination(const varietas::chain<varietas::rational>& robot, const opti
   std::printf("configurations   %zu at a general pose\n", f.configurations);
   std::printf("cuts             %zu complete of 36, %zu exact; %zu carried\n",
               f.admissible.size(), exact, solver->cuts().size());
-
-  varietas::codegen::emit_options emit_options;
-  emit_options.name = opts.name;
-  emit_options.name_space = opts.name_space;
   emit_options.source_note = "Inverse kinematics of " + robot.name() + " for a full pose, from " +
                              opts.urdf + ", by elimination. Returns joint angles in radians.";
   if (!write(opts.output, varietas::ik::emit_general_6r(*solver, emit_options))) {
@@ -362,7 +418,7 @@ int main(int argc, char** argv) {
                  "usage: %s <file.urdf> <output.hpp> [--tip L] [--root L]\n"
                  "          [--coords xy|xz|yz|xyz] [--name N] [--namespace NS]\n"
                  "          [--decouple] [--matrices-only] [--reconstruct] [--wrist]\n"
-                 "          [--elimination]\n",
+                 "          [--elimination [--free J[,J...]]]\n",
                  argv[0]);
     return 2;
   }

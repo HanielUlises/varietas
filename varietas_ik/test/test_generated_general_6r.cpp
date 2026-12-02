@@ -10,6 +10,7 @@
 // them and reaches the pose, and a configuration inside them is returned.
 
 #include "general_6r_ik.hpp"
+#include "iiwa_7r_ik.hpp"
 #include "ur_6r_ik.hpp"
 
 #include <array>
@@ -22,6 +23,7 @@
 #include <gtest/gtest.h>
 
 #include "varietas/ik/general_6r_solver.hpp"
+#include "varietas/ik/redundant.hpp"
 #include "varietas/kinematics/evaluate.hpp"
 
 #include "arms.hpp"
@@ -115,6 +117,35 @@ TEST(GeneratedGeneralSixR, KeepsTheJointRanges) {
     inside += found;
   }
   EXPECT_GT(inside, 1000);
+}
+
+// Seven joints with the third held, as IKFast's free joint: the header
+// against the solver in process, at the held value of each configuration.
+TEST(GeneratedGeneralSixR, IsTheSolverInProcessWithAJointHeld) {
+  using header = varietas_generated::iiwa_ik;
+  std::string why;
+  const auto solver =
+      varietas::ik::redundant_solver::build(varietas_test::iiwa_shaped_seven(), {2}, &why);
+  ASSERT_TRUE(solver.has_value()) << why;
+  ASSERT_EQ(header::num_joints, 7u);
+  ASSERT_EQ(header::free_joints[0], 2);
+  const auto arm = varietas::chain_cast<double>(varietas_test::iiwa_shaped_seven());
+  std::mt19937 random(41);
+  std::uniform_real_distribution<double> angle(-pi, pi);
+  const int capacity = static_cast<int>(header::max_configurations);
+  std::vector<double> a(capacity * 7), b(capacity * 7);
+  for (int trial = 0; trial < 500; ++trial) {
+    std::vector<double> q(7);
+    for (double& v : q) {
+      v = angle(random);
+    }
+    const pose target = pose_of(arm, q);
+    const int from_header = header::solve(&q[2], target.position, target.rotation, a.data(), capacity);
+    const int in_process =
+        solver->solve(&q[2], target.position, target.rotation, b.data(), capacity);
+    ASSERT_EQ(from_header, in_process);
+    ASSERT_EQ(std::memcmp(a.data(), b.data(), sizeof(double) * 7 * from_header), 0);
+  }
 }
 
 }  // namespace

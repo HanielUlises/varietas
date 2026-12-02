@@ -6,7 +6,8 @@ MoveIt kinematics plugin
 that is an arm of six revolute joints, whether its last three axes meet, as on
 most industrial arms, or not, as on an arm of the Universal Robots shape, it
 replaces the default solver with one that returns every configuration reaching
-the pose. Nothing is generated or compiled for the robot. The plugin reads the
+the pose. An arm of seven or more, the KUKA iiwa say, is solved with the
+joints beyond six held, as IKFast's free joints are. Nothing is generated or compiled for the robot. The plugin reads the
 URDF MoveIt already holds when it is loaded.
 
 Using it
@@ -39,8 +40,24 @@ shape, and happens once. The log says which route was taken and why. The joint
 ranges come from MoveIt rather than the URDF, so ranges set in
 ``joint_limits.yaml`` are respected.
 
-A group that is not six revolute joints is refused at load time, with the
-reason in the log; seven joints, for instance, are not solved yet.
+A group of more than six revolute joints is solved with some held
+(:doc:`general_6r`). The parameter ``free_joints``, a list of joint names in the
+group's namespace in ``kinematics.yaml``, says which; without it the plugin
+takes the first that works, trying the turn of the upper arm first on an arm
+of seven. They are reported to MoveIt as the group's redundant joints.
+
+.. code-block:: yaml
+
+   manipulator:
+     kinematics_solver: varietas_moveit/VarietasKinematicsPlugin
+     kinematics_solver_search_resolution: 0.05
+     free_joints: [lbr_iiwa_joint_3]
+
+``getPositionIK`` holds them at the seed's values. ``searchPositionIK`` holds
+them at the seed's values first and then sweeps them outward a search
+resolution at a time, within their ranges, until a configuration passes the
+callback or the timeout ends. A group of fewer than six joints, or one that is
+not revolute, is refused at load time, with the reason in the log.
 
 What a query does
 =================
@@ -85,24 +102,34 @@ Universal Robots shape, which it solves by elimination.
      - worst position
    * - industrial, varietas
      - 100.0%
-     - 10.7 µs
-     - 23.9 µs
+     - 13.8 µs
+     - 48.1 µs
      - :math:`1.5\times10^{-14}` m
    * - industrial, KDL
-     - 97.8%
-     - 1428 µs
-     - 52 174 µs
+     - 98.0%
+     - 1530 µs
+     - 51 134 µs
      - :math:`1.0\times10^{-5}` m
    * - Universal Robots shape, varietas
      - 100.0%
-     - 153 µs
-     - 265 µs
+     - 165 µs
+     - 252 µs
      - :math:`1.0\times10^{-11}` m
    * - Universal Robots shape, KDL
      - 99.5%
-     - 891 µs
-     - 28 395 µs
+     - 1091 µs
+     - 25 658 µs
      - :math:`1.0\times10^{-5}` m
+   * - KUKA iiwa, varietas
+     - 100.0%
+     - 330 µs
+     - 9150 µs
+     - :math:`8.9\times10^{-12}` m
+   * - KUKA iiwa, KDL
+     - 99.7%
+     - 403 µs
+     - 17 727 µs
+     - :math:`9.9\times10^{-6}` m
 
 KDL iterates from the seed and stops at the first configuration it converges
 to, or at the timeout, which is where its 99th centile sits. The plugin

@@ -87,6 +87,11 @@ if(BUILD_TESTING)
   target_link_libraries(test_general_6r ${PROJECT_NAME})
   target_include_directories(test_general_6r PRIVATE test)
 
+  # Seven joints, one held, as IKFast holds a free joint.
+  ament_add_gtest(test_redundant test/test_redundant.cpp TIMEOUT 600)
+  target_link_libraries(test_redundant ${PROJECT_NAME})
+  target_include_directories(test_redundant PRIVATE test)
+
   # The same arms solved in doubles at thousands of poses, and one pose solved
   # exactly to compare with.
   ament_add_gtest(test_general_6r_solver test/test_general_6r_solver.cpp TIMEOUT 600)
@@ -128,13 +133,14 @@ if(BUILD_TESTING)
 
   set(general_header ${generated_dir}/general_6r_ik.hpp)
   set(ur_header ${generated_dir}/ur_6r_ik.hpp)
+  set(iiwa_header ${generated_dir}/iiwa_7r_ik.hpp)
   add_custom_command(
-    OUTPUT ${general_header} ${ur_header}
+    OUTPUT ${general_header} ${ur_header} ${iiwa_header}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${generated_dir}
-    COMMAND generate_general_6r ${general_header} ${ur_header}
+    COMMAND generate_general_6r ${general_header} ${ur_header} ${iiwa_header}
     DEPENDS generate_general_6r
-    COMMENT "Eliminating two six-joint arms and emitting their solvers")
-  add_custom_target(general_header_target DEPENDS ${general_header} ${ur_header})
+    COMMENT "Eliminating three arms and emitting their solvers")
+  add_custom_target(general_header_target DEPENDS ${general_header} ${ur_header} ${iiwa_header})
 
   ament_add_gtest(test_generated_general_6r test/test_generated_general_6r.cpp TIMEOUT 600)
   target_link_libraries(test_generated_general_6r ${PROJECT_NAME})

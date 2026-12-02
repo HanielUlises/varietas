@@ -292,6 +292,44 @@ inline chain<rational> ur_style_six_limited() {
   return robot;
 }
 
+// A seven-joint arm of the KUKA iiwa's shape: a shoulder of two axes meeting,
+// an upper arm turning about itself, an elbow, a forearm turning about itself,
+// and a wrist of two more, the last three meeting, with the lengths of the
+// fourteen-kilogram arm. Redundant: it reaches a pose along a curve, and with
+// its third joint held, the turn of the upper arm, it is an arm of six.
+inline chain<rational> iiwa_shaped_seven() {
+  const auto I = rigid_transform<rational>::identity();
+  const auto r = [](long n, long d) { return varietas::make_rational(n, d); };
+  const vector3<rational> minus_y(nil(), rational(-1), nil());
+  chain<rational> robot("iiwa_shaped_7r");
+  robot.add_joint(revolute_joint<rational>("i1", vector3<rational>::unit(2), I));
+  robot.add_joint(revolute_joint<rational>("i2", vector3<rational>::unit(1), at(nil(), nil(), r(9, 25))));
+  robot.add_joint(revolute_joint<rational>("i3", vector3<rational>::unit(2), I));
+  robot.add_joint(revolute_joint<rational>("i4", minus_y, at(nil(), nil(), r(21, 50))));
+  robot.add_joint(revolute_joint<rational>("i5", vector3<rational>::unit(2), I));
+  robot.add_joint(revolute_joint<rational>("i6", vector3<rational>::unit(1), at(nil(), nil(), r(2, 5))));
+  robot.add_joint(revolute_joint<rational>("i7", vector3<rational>::unit(2), I));
+  robot.set_tool(at(nil(), nil(), r(63, 500)));
+  return robot;
+}
+
+// The general arm with a seventh joint in the middle, about a direction of its
+// own, so that holding any one joint leaves an arm of no special shape.
+inline chain<rational> general_seven() {
+  const chain<rational> six = general_six();
+  const auto r = [](long n, long d) { return varietas::make_rational(n, d); };
+  chain<rational> robot("general_7r");
+  for (std::size_t i = 0; i < six.joints().size(); ++i) {
+    robot.add_joint(six.joints()[i]);
+    if (i == 2) {
+      robot.add_joint(revolute_joint<rational>("g3b", vector3<rational>(r(6, 7), r(-2, 7), r(3, 7)),
+                                               at(r(1, 20), r(1, 10), r(3, 20))));
+    }
+  }
+  robot.set_tool(six.tool());
+  return robot;
+}
+
 }  // namespace varietas_test
 
 #endif

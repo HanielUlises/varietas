@@ -31,7 +31,7 @@ than approximated silently. See :doc:`../theory/exactness`.
    ros2 run varietas_urdf urdf_codegen <file.urdf> <output.hpp> \
        [--tip L] [--root L] [--coords xy|xz|yz|xyz] \
        [--name N] [--namespace NS] [--decouple] [--matrices-only] \
-       [--reconstruct] [--wrist] [--elimination]
+       [--reconstruct] [--wrist] [--elimination [--free J[,J...]]]
 
 .. list-table::
    :header-rows: 1
@@ -77,6 +77,11 @@ than approximated silently. See :doc:`../theory/exactness`.
        angles; the header carries its own kernel and needs only Eigen. Takes
        none of ``--wrist``, ``--decouple``, ``--reconstruct`` and ``--coords``.
        See :doc:`general_6r`.
+   * - ``--free J[,J...]``
+     - With ``--elimination``, for an arm of more than six joints: the joints
+       held, as IKFast's free joints, as many as the joints beyond six. The
+       header's ``solve`` takes their values first, in the order of the chain,
+       and returns every configuration of the whole arm.
 
 The counts settle most of it before any Gröbner basis is attempted; see
 :doc:`../status` for why :math:`P=N` is the only arrangement that can produce a

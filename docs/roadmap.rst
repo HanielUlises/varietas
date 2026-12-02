@@ -9,22 +9,19 @@ The modular gcd over :math:`\Q(\p)` that used to head this page is done
 (:doc:`api/codegen`), and so is the reconstruction that took over where it
 stopped being enough (:doc:`status`).
 
-Seven joints
-============
+An elbow angle in place of a held joint
+=======================================
 
-**Why.** Redundant arms, the iiwa, the Franka, the Kinova, have a curve of
-configurations at every pose, and the counts refuse them. A planner wants one
-point of the curve at a time, chosen by something it can name: an elbow angle,
-or one joint held.
+**Why.** An arm of seven joints is solved with one held
+(:doc:`guide/general_6r`), which is what IKFast offers and what MoveIt's
+redundant joints expect. Some planners would rather name the angle of the
+plane through shoulder, elbow and wrist, which describes the arm's posture
+independently of which joint carries it.
 
-**What is needed.** One joint, or the angle of the plane through shoulder,
-elbow and wrist, taken as a parameter; for each value of it the other six
-joints are an arm of six revolute joints, and :doc:`guide/general_6r` solves
-that in a tenth of a millisecond. A joint held is a fixed placement, so the
-six-joint arm is an ordinary one and its cuts are judged as any other's; an
-elbow angle is a constraint, and needs either its own elimination or a joint
-it can be traded for. Then the plugin exposes the parameter as MoveIt's
-redundant joint.
+**What is needed.** That angle as a constraint rather than a joint: either its
+own elimination, with the angle adjoined, or for an arm whose shoulder and
+wrist are spherical, the closed form that turns the angle into a value of the
+held joint.
 
 Roots that a cut always has
 ===========================

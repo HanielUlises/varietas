@@ -5,6 +5,30 @@ Changelog
 Unreleased
 ==========
 
+.. rubric:: Free joints
+
+* ``redundant_solver``, arms of more than six revolute joints with the joints
+  beyond six held at values the caller gives, as IKFast's free joints are: the
+  held joints folded into the placements after them, the six left solved by
+  elimination, the cuts chosen once and their left sides recomputed in doubles
+  at each query where a held placement falls inside them. On an arm of the
+  iiwa's shape and a general arm of seven joints the configuration that made
+  the pose comes back at every one of 1000 random poses.
+* Roots of :math:`\det\Sigma` that coincide are separated inside the kernel of
+  :math:`\Sigma`, by a small eigenproblem on the monomials' shift structure.
+  The iiwa's wrist and shoulder flips make every joint's angle shared by pairs
+  of configurations at every pose, which a nudged pose cannot separate.
+* ``emit_general_6r`` for a ``redundant_solver``, and ``urdf_codegen
+  --elimination --free J``: a header whose ``solve`` takes the held values
+  first, identical to the solver in process to the last bit.
+* The MoveIt plugin solves groups of seven joints or more, the held joints
+  named by ``free_joints`` or chosen, reported as MoveIt's redundant joints,
+  held at the seed's values by ``getPositionIK`` and swept by
+  ``searchPositionIK``. On the KUKA iiwa it solves every one of 2000 reachable
+  poses from random seeds, in a median of 330 µs, against KDL's 99.7%.
+* A cluster of roots could carry more configurations than the caller's buffer
+  held, past its end; the room left is checked before each is written.
+
 .. rubric:: Decomposition
 
 * ``irreducible_components``, the components of a variety over :math:`\Q`.

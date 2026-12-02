@@ -205,6 +205,75 @@ inline rhs_matrix rhs_tensor(const cut& c, const loop& l, const motion& pose) {
   return out;
 }
 
+// The left side at the three joints before the cut, their turns in loop
+// order: what varietas/ik/general_6r.hpp computes exactly over Q, in doubles.
+inline quantities lhs_values(const loop& l, int stripped,
+                             const std::array<std::array<double, 2>, 3>& turns) {
+  const int first = stripped - 3;
+  const motion m = l.turned(first, turns[0][0], turns[0][1]) *
+                   l.turned(first + 1, turns[1][0], turns[1][1]) *
+                   l.turned(first + 2, turns[2][0], turns[2][1]) * l.origin[stripped];
+  return quantities_of(m.t, m.r * l.axis[stripped]);
+}
+
+// Fills a cut's left tensor from the arm in `d`, by the interpolation the
+// exact side uses, from values at 0, pi/2 and pi of each joint. For an arm
+// whose placements change from query to query, as a redundant arm's do with
+// its free joints folded in, where the exact tensor cannot be computed ahead.
+inline void compute_lhs(const data& d, cut& c) {
+  static constexpr double grid[3][2] = {{1.0, 0.0}, {0.0, 1.0}, {-1.0, 0.0}};
+  const loop l = loop_of(d, c.reversed);
+  // values[i][j][k], the joints in loop order.
+  std::array<std::array<std::array<quantities, 3>, 3>, 3> v;
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 3; ++j) {
+      for (int k = 0; k < 3; ++k) {
+        v[i][j][k] = lhs_values(l, c.stripped,
+                                {{{grid[i][0], grid[i][1]}, {grid[j][0], grid[j][1]},
+                                  {grid[k][0], grid[k][1]}}});
+      }
+    }
+  }
+  const auto interpolate = [](quantities& f0, quantities& f1, quantities& f2) {
+    const quantities k = 0.5 * (f0 + f2);
+    const quantities cs = 0.5 * (f0 - f2);
+    const quantities sn = f1 - k;
+    f0 = cs;
+    f1 = sn;
+    f2 = k;
+  };
+  for (int j = 0; j < 3; ++j) {
+    for (int k = 0; k < 3; ++k) {
+      interpolate(v[0][j][k], v[1][j][k], v[2][j][k]);
+    }
+  }
+  for (int i = 0; i < 3; ++i) {
+    for (int k = 0; k < 3; ++k) {
+      interpolate(v[i][0][k], v[i][1][k], v[i][2][k]);
+    }
+  }
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 3; ++j) {
+      interpolate(v[i][j][0], v[i][j][1], v[i][j][2]);
+    }
+  }
+  // From loop order to kept, multiplied, other.
+  const int first = c.stripped - 3;
+  std::array<int, 3> index{};
+  for (int m = 0; m < 14; ++m) {
+    for (int t = 0; t < 3; ++t) {
+      for (int a = 0; a < 3; ++a) {
+        for (int b = 0; b < 3; ++b) {
+          index[c.kept[0] - first] = t;
+          index[c.kept[1] - first] = a;
+          index[c.kept[2] - first] = b;
+          c.lhs[((m * 3 + t) * 3 + a) * 3 + b] = v[index[0]][index[1]][index[2]][m];
+        }
+      }
+    }
+  }
+}
+
 inline quantities evaluate_lhs(const cut& c, const std::array<std::array<double, 3>, 3>& u) {
   quantities out = quantities::Zero();
   for (int m = 0; m < 14; ++m) {
@@ -582,11 +651,14 @@ inline cut_outcome solve_cut(const data& d, const cut& c, const motion& target, 
 
   const double tol_p = opt.position_tolerance * reach(d);
 
-  // The real roots, in order. Several configurations can share the kept
-  // angle, and at the symmetric poses robots are commanded to, a tool
-  // pointing straight down say, they often do: then Sigma(y) has a kernel of
-  // that dimension, no single vector of which is any of their monomials. Roots
-  // that coincide are noted, and the caller solves at a nearby pose instead.
+  // The real roots, in order, gathered into clusters of roots that coincide.
+  // Several configurations can share the kept angle: by accident at the
+  // symmetric poses robots are commanded to, a tool pointing straight down
+  // say, and at every pose on an arm with a symmetry, as the wrist flip of a
+  // spherical wrist leaves its arm's joints alone and the flip of a shoulder
+  // whose axes meet leaves the wrist's. Then Sigma(y) has a kernel of that
+  // dimension, holding each configuration's monomials, and no single vector of
+  // it is any of them; they are separated inside it.
   std::array<double, 24> reals{};
   int real_count = 0;
   for (int k = 0; k < 24; ++k) {
@@ -598,39 +670,17 @@ inline cut_outcome solve_cut(const data& d, const cut& c, const motion& target, 
   }
   std::sort(reals.begin(), reals.begin() + real_count);
   r.real_roots += real_count;
-  bool coincide = false;
-  for (int k = 1; k < real_count; ++k) {
-    coincide = coincide ||
-               reals[k] - reals[k - 1] <= opt.cluster_tolerance * (1.0 + std::abs(reals[k]));
-  }
   const int rejected_before = r.rejected;
+  bool coincide = false;
 
-  for (int root = 0; root < real_count && written < capacity; ++root) {
-    const double yr = reals[root];
-    // The monomials m span the kernel of C0 + C1 y + L y^2 at the root: two
-    // steps of inverse iteration, from a vector no kernel is orthogonal to
-    // but by accident, find it. The matrix is singular to rounding, which is
-    // what makes the steps converge at once; it is shifted off the root by a
-    // little more than that, or a pivot can be exactly zero and the step
-    // infinite.
-    const double shift = yr + 1e-10 * (1.0 + std::abs(yr));
-    const lu12 at(c0 + shift * c1 + shift * shift * leading);
-    Eigen::Matrix<double, 12, 1> mono;
-    for (int i = 0; i < 12; ++i) {
-      mono[i] = 1.0 + 0.1 * i;
+  // One root and its monomials, carried to a configuration and kept if it
+  // reaches the pose and is new. True if it was.
+  const auto carry = [&](double yr, const Eigen::Matrix<double, 12, 1>& mono) -> bool {
+    // A cluster carries several roots at once, so the room left is checked
+    // here, before anything is written to `out` or `unrefined`.
+    if (written >= capacity) {
+      return false;
     }
-    for (int step = 0; step < 2; ++step) {
-      mono = at.solve(mono);
-      const double norm = mono.norm();
-      if (!(norm > 0.0) || !std::isfinite(norm)) {
-        break;
-      }
-      mono /= norm;
-    }
-    if (!mono.allFinite()) {
-      continue;
-    }
-
     // Each of the other two tangents is a ratio of monomials one power
     // apart; take the pair largest in size, as an angle, so that a joint at
     // pi is a zero denominator rather than an infinite tangent.
@@ -699,14 +749,92 @@ inline cut_outcome solve_cut(const data& d, const cut& c, const motion& target, 
       if (kept != nullptr && kept->count < 72) {
         std::copy(qv, qv + 6, kept->q.begin() + 6 * kept->count++);
       }
-      continue;  // not a configuration: a root some cuts have beyond them
+      return false;  // not a configuration: a root some cuts have beyond them
     }
-    if (!append_new(qv, out, written)) {
-      ++r.repeated;
+    return append_new(qv, out, written);
+  };
+
+  for (int first = 0; first < real_count && written < capacity;) {
+    int last = first + 1;
+    while (last < real_count &&
+           reals[last] - reals[last - 1] <= opt.cluster_tolerance * (1.0 + std::abs(reals[last]))) {
+      ++last;
     }
+    const int multiplicity = last - first;
+    double yr = 0.0;
+    for (int k = first; k < last; ++k) {
+      yr += reals[k];
+    }
+    yr /= multiplicity;
+    first = last;
+
+    if (multiplicity == 1) {
+      // The kernel by two steps of inverse iteration, from a vector no kernel
+      // is orthogonal to but by accident. The matrix is singular to rounding,
+      // which makes the steps converge at once; it is shifted off the root by a
+      // little more than that, or a pivot can be exactly zero.
+      const double shift = yr + 1e-10 * (1.0 + std::abs(yr));
+      const lu12 at(c0 + shift * c1 + shift * shift * leading);
+      Eigen::Matrix<double, 12, 1> mono;
+      for (int i = 0; i < 12; ++i) {
+        mono[i] = 1.0 + 0.1 * i;
+      }
+      for (int step = 0; step < 2; ++step) {
+        mono = at.solve(mono);
+        const double norm = mono.norm();
+        if (!(norm > 0.0) || !std::isfinite(norm)) {
+          break;
+        }
+        mono /= norm;
+      }
+      if (mono.allFinite()) {
+        carry(yr, mono);
+      }
+      continue;
+    }
+
+    // The kernel K from the smallest singular vectors, and in it the vectors
+    // m = K c with m(i + 1, j) + lambda m(i, j + 1) = (x_a + lambda x_b) m(i, j)
+    // for i < 3, j < 2: a k x k eigenproblem whose eigenvectors are the
+    // configurations' monomials, lambda separating those that share x_a too.
+    const int k = std::min(multiplicity, 6);
+    const Eigen::JacobiSVD<sigma_matrix> svd(c0 + yr * c1 + yr * yr * leading,
+                                             Eigen::ComputeFullV);
+    const Eigen::Matrix<double, 12, Eigen::Dynamic> kernel = svd.matrixV().rightCols(k);
+    constexpr double lambda = 0.6180339887498949;
+    Eigen::Matrix<double, 6, Eigen::Dynamic> lower(6, k), upper(6, k);
+    int row = 0;
+    for (int i = 0; i < 3; ++i) {
+      for (int j = 0; j < 2; ++j, ++row) {
+        lower.row(row) = kernel.row(i * 3 + j);
+        upper.row(row) = kernel.row((i + 1) * 3 + j) + lambda * kernel.row(i * 3 + j + 1);
+      }
+    }
+    int carried = 0;
+    const Eigen::MatrixXd reduced = lower.colPivHouseholderQr().solve(upper);
+    const Eigen::EigenSolver<Eigen::MatrixXd> separate(reduced, true);
+    if (separate.info() == Eigen::Success) {
+      for (int e = 0; e < k; ++e) {
+        const std::complex<double> v = separate.eigenvalues()[e];
+        if (std::abs(v.imag()) > opt.real_tolerance * (1.0 + std::abs(v))) {
+          continue;
+        }
+        Eigen::VectorXcd cv = separate.eigenvectors().col(e);
+        Eigen::Index big = 0;
+        cv.cwiseAbs().maxCoeff(&big);
+        cv /= cv[big];
+        const Eigen::Matrix<double, 12, 1> mono = kernel * cv.real();
+        if (mono.allFinite() && mono.norm() > 0.0 && carry(yr, mono / mono.norm())) {
+          ++carried;
+        }
+      }
+    }
+    // A cluster is accounted for when it gave a configuration for each of its
+    // roots; otherwise the caller solves at a nearby pose as well.
+    coincide = coincide || carried < multiplicity;
   }
-  // Clean when nothing suggests a configuration was lost: no roots
-  // coincided, and an exact cut rejected none.
+  // Clean when nothing suggests a configuration was lost: every cluster gave
+  // a configuration for each of its roots, and an exact cut rejected none.
   const bool clean = !coincide && (!c.exact || r.rejected == rejected_before);
   if (!well_conditioned) {
     return cut_outcome::ill_conditioned;
@@ -833,6 +961,95 @@ inline int solve(const data& d, const double* position, const double* rotation, 
       if (refine_damped(d, target, opt, tol_p, q, opt.singular_steps)) {
         append_new(q, out, written);
       }
+    }
+  }
+  return written;
+}
+
+// An arm of more than six joints with some held, as IKFast holds its free
+// joints: the whole arm, which joints are held, and the six-joint data the
+// formulation chose cuts for, with the cuts whose left side a held joint's
+// placement falls inside marked, to be recomputed at each query.
+constexpr int max_joints = 9;
+
+struct held_arm {
+  int joints = 7;
+  std::array<std::array<double, 9>, max_joints> rotation{};
+  std::array<std::array<double, 3>, max_joints> translation{};
+  std::array<std::array<double, 3>, max_joints> axis{};
+  std::array<double, 9> tool_rotation{};
+  std::array<double, 3> tool_translation{};
+  int free_count = 1;
+  std::array<int, max_joints - 6> free{};  // ascending
+  data base;
+  std::array<bool, max_cuts> varies{};
+};
+
+inline bool is_held(const held_arm& h, int joint) {
+  for (int k = 0; k < h.free_count; ++k) {
+    if (h.free[k] == joint) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// The six-joint data with the held joints at `free_values`, radians, each
+// folded into the placement of the joint after it, or into the tool.
+inline data hold(const held_arm& h, const double* free_values) {
+  data d = h.base;
+  motion pending;
+  int next = 0;
+  int held = 0;
+  for (int i = 0; i < h.joints; ++i) {
+    const motion origin{to_matrix(h.rotation[i]), to_vector(h.translation[i])};
+    if (is_held(h, i)) {
+      const double v = free_values[held++];
+      pending = pending * origin *
+                motion{rotation_about(to_vector(h.axis[i]), std::cos(v), std::sin(v)), vector3::Zero()};
+      continue;
+    }
+    const motion placed = pending * origin;
+    for (int r = 0; r < 3; ++r) {
+      for (int c = 0; c < 3; ++c) {
+        d.rotation[next][3 * r + c] = placed.r(r, c);
+      }
+      d.translation[next][r] = placed.t[r];
+      d.axis[next][r] = h.axis[i][r];
+    }
+    ++next;
+    pending = motion{};
+  }
+  const motion tool = pending * motion{to_matrix(h.tool_rotation), to_vector(h.tool_translation)};
+  for (int r = 0; r < 3; ++r) {
+    for (int c = 0; c < 3; ++c) {
+      d.tool_rotation[3 * r + c] = tool.r(r, c);
+    }
+    d.tool_translation[r] = tool.t[r];
+  }
+  for (int k = 0; k < d.cut_count; ++k) {
+    if (h.varies[k]) {
+      compute_lhs(d, d.cuts[k]);
+    }
+  }
+  return d;
+}
+
+// Every configuration of the whole arm, h.joints angles each, with the held
+// joints at `free_values`, into `out`, at most `capacity`.
+inline int solve_held(const held_arm& h, const double* free_values, const double* position,
+                      const double* rotation, double* out, int capacity, const options& opt = {},
+                      report* rep = nullptr) {
+  const data d = hold(h, free_values);
+  std::array<double, 6 * 32> six{};
+  const int found = solve(d, position, rotation, six.data(), 32, opt, nullptr, rep);
+  int written = 0;
+  for (int k = 0; k < found && written < capacity; ++k, ++written) {
+    double* row = out + written * h.joints;
+    int next = 0;
+    int held = 0;
+    for (int i = 0; i < h.joints; ++i) {
+      row[i] = is_held(h, i) ? wrap(free_values[held++]) : six[6 * k + next++];
     }
   }
   return written;

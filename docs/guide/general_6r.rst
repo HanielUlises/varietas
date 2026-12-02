@@ -231,6 +231,39 @@ returns, to the last bit, which the tests check.
 In MoveIt, the plugin (:doc:`moveit`) takes this route by itself for an arm
 without a wrist centre.
 
+More than six joints
+====================
+
+A pose is six equations, so an arm of seven joints reaches it along a curve
+of configurations. IKFast handles that by **free joints**: hold all but six at
+values the caller chooses, and solve the six. varietas does the same.
+:cpp:class:`varietas::ik::redundant_solver` folds each held joint, at its
+value, into the placement of the joint after it, and solves the six left by
+elimination. The configurations are counted and the cuts chosen once, with
+the held joints at random values; a cut's left side is computed exactly where
+no held joint's placement falls inside it, and otherwise interpolated in
+doubles at each query, as the pose's side always is.
+
+Arms with a shoulder whose two axes meet and a spherical wrist, the KUKA
+iiwa among them, have two exact symmetries, the flip of the wrist and the
+flip of the shoulder, and between them every joint's angle is shared by
+pairs of configurations at every pose. The roots of :math:`\det\Sigma` then
+coincide in pairs, and the configurations are separated inside the kernel of
+:math:`\Sigma` at each root, by a small eigenproblem on the monomials' own
+shift structure.
+
+.. code-block:: cpp
+
+   auto solver = varietas::ik::redundant_solver::build(iiwa, {2}, &why);  // hold joint 3
+   const double held = 0.3;
+   const int found = solver->solve(&held, position, rotation_row_major, out, 8);
+
+On an arm of the iiwa's shape with its third joint held, and on a general
+arm of seven joints with its first, fourth or last held, the configuration
+that made the pose comes back at every one of 1000 random poses. ``urdf_codegen
+--elimination --free J`` writes the same as a header, whose ``solve`` takes
+the held values first; the MoveIt plugin sweeps them (:doc:`moveit`).
+
 What it does not do
 ===================
 
@@ -241,6 +274,6 @@ certainly, as the lifted bases are (:doc:`../status`).
 A singular pose has a curve of configurations, and what is returned are
 points of it, not the curve.
 
-Seven joints are not solved this way yet. The route is to fix one joint, or an
-elbow angle, as a parameter and solve the other six for each value of it,
-which this makes cheap enough to do; see :doc:`../roadmap`.
+Seven joints are parametrised by a held joint, as in IKFast, not by the
+angle of the elbow's plane, which some planners would rather choose; see
+:doc:`../roadmap`.

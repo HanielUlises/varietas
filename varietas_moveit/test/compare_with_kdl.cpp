@@ -1,6 +1,7 @@
-// varietas beside MoveIt's default kinematics solver, on two arms: the
-// industrial one, which varietas splits at its wrist centre, and one of the
-// Universal Robots shape, which it solves by elimination.
+// varietas beside MoveIt's default kinematics solver, on three arms: the
+// industrial one, which varietas splits at its wrist centre, one of the
+// Universal Robots shape, which it solves by elimination, and the KUKA iiwa,
+// seven joints, solved with one held and swept.
 //
 // Both plugins are loaded by name and initialised for the same group, and
 // asked for the same poses from the same seeds. A pose is made by sending a
@@ -43,15 +44,16 @@ double percentile(std::vector<double> v, double p) {
   return v.empty() ? 0.0 : v[static_cast<std::size_t>(p * (v.size() - 1))];
 }
 
-int compare(const std::string& name, const std::string& tip) {
-  auto model = robot_model(name, tip);
+int compare(const std::string& name, const std::string& tip,
+            const std::string& base = "base_link") {
+  auto model = robot_model(name, tip, base);
   auto node = std::make_shared<rclcpp::Node>("compare_with_kdl");
   pluginlib::ClassLoader<kinematics::KinematicsBase> loader("moveit_core",
                                                            "kinematics::KinematicsBase");
   auto varietas = loader.createSharedInstance("varietas_moveit/VarietasKinematicsPlugin");
   auto kdl = loader.createSharedInstance("kdl_kinematics_plugin/KDLKinematicsPlugin");
-  if (!model || !varietas->initialize(node, *model, "manipulator", "base_link", {tip}, 0.1) ||
-      !kdl->initialize(node, *model, "manipulator", "base_link", {tip}, 0.1)) {
+  if (!model || !varietas->initialize(node, *model, "manipulator", base, {tip}, 0.05) ||
+      !kdl->initialize(node, *model, "manipulator", base, {tip}, 0.05)) {
     std::fprintf(stderr, "%s: a plugin did not initialise\n", name.c_str());
     return 1;
   }
@@ -110,7 +112,8 @@ int compare(const std::string& name, const std::string& tip) {
 
 int main(int argc, char** argv) {
   rclcpp::init(argc, argv);
-  const int failed = compare("industrial_6r", "flange") + compare("ur_style_6r", "tool0");
+  const int failed = compare("industrial_6r", "flange") + compare("ur_style_6r", "tool0") +
+                     compare("lbr_iiwa14", "lbr_iiwa_link_7", "lbr_iiwa_link_0");
   rclcpp::shutdown();
   return failed;
 }

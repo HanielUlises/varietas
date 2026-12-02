@@ -8,11 +8,12 @@
 #include <moveit/kinematics_base/kinematics_base.h>
 #include <moveit/robot_model/joint_model_group.h>
 
+#include "varietas/ik/redundant.hpp"
 #include "varietas/ik/six_joint_solver.hpp"
 
 namespace varietas_moveit {
 
-// A MoveIt kinematics plugin for arms of six revolute joints.
+// A MoveIt kinematics plugin for arms of six revolute joints or more.
 //
 // Everything expensive happens in initialize(), once, when MoveIt loads the
 // plugin for a group: the group's chain is read from the URDF MoveIt already
@@ -33,6 +34,13 @@ namespace varietas_moveit {
 // singular at once, where elimination finds nothing, Newton's steps from the
 // seed are tried. A pose with no configuration inside the ranges is reported
 // as having none, at once, rather than after a timeout.
+//
+// An arm of more than six joints is solved with the joints beyond six held,
+// as IKFast's free joints are: named by the parameter free_joints, or else the
+// first that works, the turn of the upper arm first on an arm of seven. They
+// are MoveIt's redundant joints. getPositionIK holds them at the seed's
+// values; searchPositionIK sweeps them outward from there, a discretisation
+// step at a time, until a configuration passes or the timeout ends.
 class VarietasKinematicsPlugin : public kinematics::KinematicsBase {
  public:
   bool initialize(const rclcpp::Node::SharedPtr& node, const moveit::core::RobotModel& robot_model,
@@ -87,8 +95,9 @@ class VarietasKinematicsPlugin : public kinematics::KinematicsBase {
   const std::vector<std::string>& getLinkNames() const override { return link_names_; }
 
   // Every configuration that reaches `pose`, in the group's joint order,
-  // fitted into the ranges and nearest `seed` first. Public so that it can be
-  // called without the MoveIt plumbing around it.
+  // fitted into the ranges and nearest `seed` first; for an arm of more than
+  // six joints, with the held joints at the seed's values. Public so that it
+  // can be called without the MoveIt plumbing around it.
   std::vector<std::vector<double>> solve_all(const geometry_msgs::msg::Pose& pose,
                                              const std::vector<double>& seed) const;
 
@@ -97,18 +106,35 @@ class VarietasKinematicsPlugin : public kinematics::KinematicsBase {
   bool decoupled() const {
     return solver_ && solver_->wrist() && solver_->wrist()->arm().is_decoupled();
   }
+  // The joints held on an arm of more than six, of the chain, and how many
+  // configurations a pose can have.
+  const std::vector<std::size_t>& held_joints() const { return free_; }
+  std::size_t max_configurations() const;
+
   bool eliminated() const {
     return solver_ && solver_->kind() == varietas::ik::six_joint_solver::route::elimination;
   }
 
  private:
+  // With a timeout greater than zero, an arm with held joints is solved at
+  // held values swept outward from the seed's until a configuration passes.
   bool search(const geometry_msgs::msg::Pose& ik_pose, const std::vector<double>& ik_seed_state,
               const std::vector<double>* consistency_limits, std::vector<double>& solution,
               const IKCallbackFn* solution_callback,
-              moveit_msgs::msg::MoveItErrorCodes& error_code) const;
+              moveit_msgs::msg::MoveItErrorCodes& error_code, double timeout) const;
+
+  // Every configuration with the held joints, if any, at `held`.
+  std::vector<std::vector<double>> solve_all_held(const geometry_msgs::msg::Pose& pose,
+                                                  const std::vector<double>& seed,
+                                                  const std::vector<double>& held) const;
 
   const moveit::core::JointModelGroup* group_ = nullptr;
   std::optional<varietas::ik::six_joint_solver> solver_;
+  // An arm of more than six joints, with the joints in free_, of the chain,
+  // held; the search steps them by discretization_.
+  std::optional<varietas::ik::redundant_solver> redundant_;
+  std::vector<std::size_t> free_;
+  double discretization_ = 0.1;
   varietas::ik::joint_limits limits_;  // in chain order
   // group_index_[k] is the position in the group's joint vector of the chain's
   // k-th joint.

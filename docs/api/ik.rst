@@ -167,6 +167,24 @@ Six joints by elimination
    ``fit``, the joints' ranges and ``max_configurations``. It returns exactly
    what the solver in process returns.
 
+.. cpp:class:: redundant_solver
+
+   An arm of more than six revolute joints with some held, IKFast's free
+   joints: ``build(robot, free_joints, &why)``, then
+   ``solve(free_values, position, rotation, out, capacity)``, every
+   configuration of the whole arm with the held joints at the given values.
+   ``kernel()`` is the :cpp:struct:`six_r_kernel::held_arm` a query runs on and
+   an emitted header carries, and the overload of
+   :cpp:func:`emit_general_6r` taking one writes that header.
+
+.. cpp:struct:: six_r_kernel::held_arm
+
+   The whole arm in doubles, which joints are held, the six-joint data with the
+   cuts the formulation chose, and which cuts' left side a held placement falls
+   inside. ``six_r_kernel::hold`` folds the held joints in at given values and
+   recomputes those left sides; ``six_r_kernel::solve_held`` solves and puts the
+   held values back into each configuration.
+
 .. cpp:class:: six_joint_solver
 
    Any arm of six revolute joints by the best route it admits:
