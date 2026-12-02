@@ -115,19 +115,23 @@ default (:doc:`moveit`).
 Against IKFast
 ==============
 
+The table sets what varietas does, measured in its own tests, beside what
+IKFast is documented to do. The IKFast column is not measured here: running
+IKFast's generated solvers beside varietas on the same arms is the comparison
+that would settle the speeds, and it has not been run.
+
 .. list-table::
    :header-rows: 1
    :widths: 34 33 33
 
    * -
-     - IKFast
-     - varietas
+     - IKFast, as documented
+     - varietas, as measured in its tests
    * - Kinds of target
      - sixteen
-     - the same sixteen
+     - the same sixteen, each tested on random configurations
    * - Six joints, any shape
-     - searches for a closed form, and can fail or hang on an arm it does not
-       recognise
+     - searches for a closed form, which it does not always find
      - closed forms for a spherical wrist and for three parallel axes,
        elimination for any other arm, the configurations counted over
        :math:`\Q` modulo a prime
@@ -139,19 +143,18 @@ Against IKFast
      - yes, anywhere but the joint a cut removes
    * - Every configuration
      - yes
-     - yes, and the count is known: the tests check the configuration that
-       made a pose is among those returned
+     - yes: the tests check that the configuration that made a pose is among
+       those returned
    * - Code generation
-     - Python with sympy, minutes to hours
-     - C++ over :math:`\Q`, seconds; or no code at all, solved when MoveIt loads
-       the plugin
+     - Python with sympy, offline
+     - C++ over :math:`\Q`, seconds; or none, solved when MoveIt loads the
+       plugin
    * - Output
      - a C++ file
      - a header that needs only Eigen, identical to the solver in process
 
-Speed: IKFast's closed forms, where it finds one, are a few microseconds.
-varietas has closed forms for the two shapes most arms have, a spherical wrist
-(about 10 µs a pose in MoveIt) and three parallel axes with the last two
-meeting, the Universal Robots shape (about 17 µs); any other arm goes to the
-elimination, about a tenth of a millisecond, where IKFast either finds a
-closed form after a long generation or none.
+Times per pose, measured here: about 10 µs for a spherical wrist and 15 µs for
+the Universal Robots shape in closed form, about 0.1 ms by elimination for an
+arm of no special shape, and 130 µs for the Franka Panda with its last joint
+held, whose offsets give it no closed form here. IKFast's closed forms, where
+it finds one, are reported to take microseconds.
