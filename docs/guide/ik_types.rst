@@ -132,12 +132,13 @@ that would settle the speeds, and it has not been run.
      - the same sixteen, each tested on random configurations
    * - Six joints, any shape
      - searches for a closed form, which it does not always find
-     - closed forms for a spherical wrist and for three parallel axes,
-       elimination for any other arm, the configurations counted over
+     - closed forms for a spherical wrist or shoulder and for three parallel
+       axes, elimination for any other arm, the configurations counted over
        :math:`\Q` modulo a prime
    * - Free joints
      - yes, discretised in its MoveIt plugin
-     - yes, swept in the MoveIt plugin
+     - yes, swept in the MoveIt plugin; held at the ends, the six between by
+       their closed form where they admit one
    * - Prismatic joints
      - yes
      - yes, anywhere but the joint a cut removes
@@ -152,9 +153,10 @@ that would settle the speeds, and it has not been run.
    * - Output
      - a C++ file
      - a header that needs only Eigen, identical to the solver in process
+       but for held joints at the ends, which it solves by elimination
 
 Times per pose, measured here: about 10 µs for a spherical wrist and 15 µs for
 the Universal Robots shape in closed form, about 0.1 ms by elimination for an
-arm of no special shape, and 130 µs for the Franka Panda with its last joint
-held, whose offsets give it no closed form here. IKFast's closed forms, where
+arm of no special shape, and 15 µs for the Franka Panda with its last joint
+held, split at its shoulder. IKFast's closed forms, where
 it finds one, are reported to take microseconds.

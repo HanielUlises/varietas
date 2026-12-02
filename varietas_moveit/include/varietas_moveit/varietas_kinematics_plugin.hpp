@@ -116,6 +116,9 @@ class VarietasKinematicsPlugin : public kinematics::KinematicsBase {
   // The joints held on an arm of more than six, of the chain, and how many
   // configurations a pose can have.
   const std::vector<std::size_t>& held_joints() const { return free_; }
+
+  // Whether the six joints that are not held are solved in closed form.
+  bool held_in_closed_form() const { return redundant_ && redundant_->closed_form(); }
   std::size_t max_configurations() const;
 
   // The kind of target the group is solved for.

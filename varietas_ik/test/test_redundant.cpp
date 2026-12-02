@@ -98,6 +98,26 @@ TEST(Redundant, AnArmOfTheIiwasShapeWithItsUpperArmHeld) {
 // The Franka Panda with its last joint held, as IKFast's Panda solver holds it.
 TEST(Redundant, TheFrankaPandaWithItsLastJointHeld) { holds_and_solves(varietas_test::panda(), 6); }
 
+// Held at an end, an arm's other six keep their shape and take a closed form
+// where they admit one: the Panda's and the iiwa's shoulders where the last
+// joint is held, the iiwa's wrist where the first is. Held between, or with no
+// closed form for the six, the elimination.
+TEST(Redundant, HeldAtAnEndTheSixBetweenTakeAClosedForm) {
+  const auto route = [](const varietas::chain<varietas::rational>& robot, std::size_t free_joint) {
+    std::string why;
+    const auto solver = varietas::ik::redundant_solver::build(robot, {free_joint}, &why);
+    EXPECT_TRUE(solver) << why;
+    return solver && solver->closed_form();
+  };
+  EXPECT_TRUE(route(varietas_test::panda(), 6));
+  EXPECT_TRUE(route(varietas_test::iiwa_shaped_seven(), 6));
+  EXPECT_TRUE(route(varietas_test::iiwa_shaped_seven(), 0));
+  EXPECT_FALSE(route(varietas_test::iiwa_shaped_seven(), 2));
+  EXPECT_FALSE(route(varietas_test::general_seven(), 0));
+  holds_and_solves(varietas_test::iiwa_shaped_seven(), 6);
+  holds_and_solves(varietas_test::iiwa_shaped_seven(), 0);
+}
+
 TEST(Redundant, AGeneralArmWithAnyOfItsJointsHeld) {
   holds_and_solves(varietas_test::general_seven(), 3);
   holds_and_solves(varietas_test::general_seven(), 0);

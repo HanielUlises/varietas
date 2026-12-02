@@ -303,11 +303,18 @@ shift structure.
 On an arm of the iiwa's shape with its third joint held, on the Franka Panda
 with its last joint held, as IKFast's Panda solver holds it, and on a general
 arm of seven joints with its first, fourth or last held, the configuration
-that made the pose comes back at every one of 1000 random poses. The Panda's
-offsets give it no closed form here, and its shoulder's paired configurations
-are separated at every pose; a query takes about 130 µs. ``urdf_codegen
---elimination --free J`` writes the same as a header, whose ``solve`` takes
-the held values first; the MoveIt plugin sweeps them (:doc:`moveit`).
+that made the pose comes back at every one of 1000 random poses.
+
+Held joints that are all at the ends of the chain, before the six or after
+them, only move the base or the tool of the six between, whose shape is then
+fixed, and those six take the best route they admit: a spherical wrist, a
+spherical shoulder, or three parallel axes, in closed form. The Panda with its
+last joint held has its first three axes meeting at the shoulder, and a query
+takes about 15 µs rather than the elimination's 130; so does the iiwa held at
+its first or last joint. Held between, as the iiwa's third joint is, the six
+are solved by elimination. ``urdf_codegen --elimination --free J`` writes the
+elimination as a header, whose ``solve`` takes the held values first, whatever
+the held joints; the MoveIt plugin sweeps them (:doc:`moveit`).
 
 What it does not do
 ===================

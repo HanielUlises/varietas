@@ -32,7 +32,8 @@ The chain between the group's base and tip is recovered exactly from the URDF
 and solved by the best route it admits. An arm whose last three axes meet is
 split at its wrist centre (:doc:`spherical_wrist`), and the arm that places the
 centre is solved, by the decoupling where its base sweeps a plane and by
-reconstruction where it does not. An arm whose second to fourth axes are
+reconstruction where it does not; one whose first three axes meet is split at
+its shoulder the same way, taken from the tool. An arm whose second to fourth axes are
 parallel and whose last two meet, the Universal Robots shape, is solved in
 closed form (:doc:`general_6r`). Any other arm is solved by elimination, which
 judges the cuts of its loop. On the arms in

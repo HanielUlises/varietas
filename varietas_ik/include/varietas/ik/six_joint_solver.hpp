@@ -1,6 +1,7 @@
 #ifndef VARIETAS_IK_SIX_JOINT_SOLVER_HPP
 #define VARIETAS_IK_SIX_JOINT_SOLVER_HPP
 
+#include <algorithm>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -19,7 +20,9 @@
 // decomposition, varietas/ik/spherical_wrist.hpp): the arm that places the
 // centre is solved by the decoupling in milliseconds or by reconstruction in
 // seconds, and a query is that solver and a closed form for the wrist, tens
-// of microseconds. Any other arm, an arm of the Universal Robots shape or one
+// of microseconds. An arm whose first three axes meet, a spherical shoulder,
+// is split the same way taken from its tool: the reversed arm reaches the
+// inverse pose at the same angles in the reverse order. Any other arm, an arm of the Universal Robots shape or one
 // of no special shape at all, is solved by elimination
 // (varietas/ik/general_6r_solver.hpp): a second or two to judge the cuts of
 // its loop, and a tenth of a millisecond a query. An arm with a wrist centre
@@ -41,58 +44,22 @@ class six_joint_solver {
   static std::optional<six_joint_solver> build(const chain<rational>& robot,
                                                std::string* why = nullptr,
                                                const general_6r_solver_options& options = {}) {
-    const chain<rational> folded = robot.fold_fixed_joints();
-    bool moving = folded.joints().size() == 6 && folded.degrees_of_freedom() == 6;
-    bool revolute = true;
-    for (const auto& j : folded.joints()) {
-      moving = moving && (j.type == joint_type::revolute || j.type == joint_type::prismatic);
-      revolute = revolute && j.type == joint_type::revolute;
-    }
-    if (!moving) {
-      if (why != nullptr) {
-        *why = "this solver is for six moving joints";
-      }
-      return std::nullopt;
-    }
-
-    six_joint_solver s;
-    s.arm_ = kernel_arm(folded);
-    std::string wrist_why = "a prismatic joint has no wrist to split at";
-    if (revolute) {
-      s.wrist_ = build_wrist_solver(robot, &wrist_why);
-    }
-    if (s.wrist_) {
-      s.route_ = route::wrist;
-      return s;
-    }
-    // Three parallel axes and the last two meeting, or the mirror: a closed
-    // form, as fast as the wrist's.
-    s.parallel_ = parallel_form(robot);
-    if (s.parallel_) {
-      s.route_ = route::parallel;
-      s.why_not_wrist_ = wrist_why;
-      return s;
-    }
-    std::string general_why;
-    s.general_ = general_6r_solver::build(robot, &general_why, options);
-    if (s.general_) {
-      s.route_ = route::elimination;
-      s.why_not_wrist_ = wrist_why;
-      return s;
-    }
-    if (why != nullptr) {
-      *why = "not split at the wrist, since " + wrist_why + "; and not by elimination, since " +
-             general_why;
-    }
-    return std::nullopt;
+    return build_routes(robot, why, options, true);
   }
 
+  // The solver by a closed form, a wrist, a shoulder or three parallel axes,
+  // or nothing, without formulating the elimination.
+  static std::optional<six_joint_solver> build_closed_form(const chain<rational>& robot,
+                                                           std::string* why = nullptr) {
+    return build_routes(robot, why, {}, false);
+  }
   route kind() const noexcept { return route_; }
 
   // For logs: which route, and for the wrist, how its arm was solved.
   std::string description() const {
     if (route_ == route::wrist) {
-      return std::string("split at the wrist, arm ") +
+      return std::string(from_tool_ ? "split at the shoulder, taken from the tool, arm "
+                                    : "split at the wrist, arm ") +
              (wrist_->arm().is_decoupled() ? "decoupled" : "reconstructed");
     }
     if (route_ == route::parallel) {
@@ -116,9 +83,15 @@ class six_joint_solver {
     if (route_ == route::parallel) {
       return six_r_kernel::solve_parallel(*parallel_, position, rotation, out, capacity);
     }
+    if (route_ == route::wrist && from_tool_) {
+      return solve_from_tool(position, rotation, out, capacity);
+    }
     return route_ == route::wrist ? wrist_->solve(position, rotation, out, capacity)
                                   : general_->solve(position, rotation, out, capacity);
   }
+
+  // Whether the wrist route splits the arm at its shoulder, taken from the tool.
+  bool from_tool() const noexcept { return from_tool_; }
 
   // Newton's steps from `seed` to the pose; true, with the configuration in
   // `out`, if they reach it.
@@ -133,7 +106,92 @@ class six_joint_solver {
  private:
   six_joint_solver() = default;
 
+  static std::optional<six_joint_solver> build_routes(const chain<rational>& robot,
+                                                      std::string* why,
+                                                      const general_6r_solver_options& options,
+                                                      bool eliminate) {
+    const chain<rational> folded = robot.fold_fixed_joints();
+    bool moving = folded.joints().size() == 6 && folded.degrees_of_freedom() == 6;
+    bool revolute = true;
+    for (const auto& j : folded.joints()) {
+      moving = moving && (j.type == joint_type::revolute || j.type == joint_type::prismatic);
+      revolute = revolute && j.type == joint_type::revolute;
+    }
+    if (!moving) {
+      if (why != nullptr) {
+        *why = "this solver is for six moving joints";
+      }
+      return std::nullopt;
+    }
+
+    six_joint_solver s;
+    s.arm_ = kernel_arm(folded);
+    std::string wrist_why = "a prismatic joint has no wrist to split at";
+    if (revolute) {
+      s.wrist_ = build_wrist_solver(robot, &wrist_why);
+      if (!s.wrist_) {
+        std::string shoulder_why;
+        s.wrist_ = build_wrist_solver(parallel_detail::reversed(folded), &shoulder_why);
+        s.from_tool_ = s.wrist_.has_value();
+        if (!s.wrist_) {
+          wrist_why += "; taken from the tool, " + shoulder_why;
+        }
+      }
+    }
+    if (s.wrist_) {
+      s.route_ = route::wrist;
+      return s;
+    }
+    // Three parallel axes and the last two meeting, or the mirror: a closed
+    // form, as fast as the wrist's.
+    s.parallel_ = parallel_form(robot);
+    if (s.parallel_) {
+      s.route_ = route::parallel;
+      s.why_not_wrist_ = wrist_why;
+      return s;
+    }
+    if (!eliminate) {
+      if (why != nullptr) {
+        *why = "no closed form: not split at the wrist, since " + wrist_why +
+               "; and no three parallel axes";
+      }
+      return std::nullopt;
+    }
+    std::string general_why;
+    s.general_ = general_6r_solver::build(robot, &general_why, options);
+    if (s.general_) {
+      s.route_ = route::elimination;
+      s.why_not_wrist_ = wrist_why;
+      return s;
+    }
+    if (why != nullptr) {
+      *why = "not split at the wrist, since " + wrist_why + "; and not by elimination, since " +
+             general_why;
+    }
+    return std::nullopt;
+  }
+
+  // The reversed arm at the inverse pose; its configurations in reverse order.
+  int solve_from_tool(const double* position, const double* rotation, double* out,
+                      int capacity) const {
+    double p[3], r[9];
+    for (int i = 0; i < 3; ++i) {
+      for (int j = 0; j < 3; ++j) {
+        r[3 * i + j] = rotation[3 * j + i];
+      }
+    }
+    for (int i = 0; i < 3; ++i) {
+      p[i] = -(r[3 * i] * position[0] + r[3 * i + 1] * position[1] + r[3 * i + 2] * position[2]);
+    }
+    const int n = wrist_->solve(p, r, out, capacity);
+    for (int k = 0; k < n; ++k) {
+      std::reverse(out + 6 * k, out + 6 * k + 6);
+    }
+    return n;
+  }
+
   route route_ = route::wrist;
+  bool from_tool_ = false;
   six_r_kernel::data arm_;
   std::optional<runtime_wrist_solver> wrist_;
   std::optional<general_6r_solver> general_;

@@ -5,6 +5,24 @@ Changelog
 Unreleased
 ==========
 
+.. rubric:: Spherical shoulders and held ends
+
+* ``six_joint_solver`` splits an arm whose first three axes meet at its
+  shoulder, taken from the tool: the reversed arm reaches the inverse pose at
+  the same angles in the reverse order, and is split at its wrist. On the
+  industrial arm reversed it returns the elimination's configurations at every
+  one of 2000 poses. ``six_joint_solver::build_closed_form`` tries the closed
+  forms alone, without formulating the elimination.
+* ``redundant_solver``, where the held joints are all before the six or after
+  them, solves the six between by their closed form where they admit one, the
+  held joints moving only their base and tool: the Franka Panda with its last
+  joint held takes 15 µs a pose rather than 130, and the iiwa held at its first
+  or last joint likewise. ``closed_form()``, ``description()`` and
+  ``closed_form_holding()`` say which. Emitted headers still carry the
+  elimination. The MoveIt plugin logs the route, and keeps holding the iiwa's
+  third joint by default, since sweeping an end can step over a narrow band of
+  held values inside the ranges.
+
 .. rubric:: Coinciding roots
 
 * The configurations of a cluster of coinciding roots are found from its

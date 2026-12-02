@@ -211,8 +211,9 @@ bool VarietasKinematicsPlugin::initialize(const rclcpp::Node::SharedPtr& node,
       }
     }
     if (redundant_) {
-      route = "solved by elimination with " + std::to_string(free_.size()) + " joint" +
-              (free_.size() == 1 ? "" : "s") + " held:";
+      route = std::string(redundant_->closed_form() ? "solved in closed form" : "solved by elimination") +
+              " with " + std::to_string(free_.size()) + " joint" + (free_.size() == 1 ? "" : "s") +
+              " held:";
       for (const std::size_t f : free_) {
         route += " " + folded.joints()[f].name;
       }

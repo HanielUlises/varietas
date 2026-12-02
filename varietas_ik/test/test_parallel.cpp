@@ -100,6 +100,58 @@ TEST(Parallel, AnArmOfUniversalRobotsShapeInClosedForm) {
 
 TEST(Parallel, ItsMirrorTakenFromTheTool) { agrees_with_the_elimination(mirrored_ur(), true); }
 
+// An arm whose first three axes meet, a spherical shoulder: the industrial
+// arm taken from its tool. Split there by the wrist's route on the reversed
+// arm, and the same configurations as the elimination at every pose.
+TEST(Parallel, ASphericalShoulderSplitFromTheTool) {
+  const auto robot =
+      varietas::ik::parallel_detail::reversed(varietas_test::industrial_six().fold_fixed_joints());
+  std::string why;
+  const auto six = varietas::ik::six_joint_solver::build(robot, &why);
+  ASSERT_TRUE(six) << why;
+  EXPECT_EQ(six->kind(), varietas::ik::six_joint_solver::route::wrist);
+  EXPECT_TRUE(six->from_tool());
+  const auto elimination = varietas::ik::general_6r_solver::build(robot, &why);
+  ASSERT_TRUE(elimination) << why;
+  const auto arm = varietas::chain_cast<double>(robot);
+  std::mt19937 random(23);
+  std::uniform_real_distribution<double> angle(-pi, pi);
+  double a[96], b[48];
+  int missed = 0, disagreed = 0;
+  for (int trial = 0; trial < 2000; ++trial) {
+    std::vector<double> q(6);
+    for (double& v : q) {
+      v = angle(random);
+    }
+    const auto t = varietas::forward_kinematics(arm, q);
+    double p[3], r[9];
+    for (int i = 0; i < 3; ++i) {
+      p[i] = t.translation()[i];
+      for (int j = 0; j < 3; ++j) {
+        r[3 * i + j] = t.rotation()(i, j);
+      }
+    }
+    const int closed = six->solve(p, r, a, 16);
+    const int eliminated = elimination->solve(p, r, b, 8);
+    bool own = false;
+    for (int k = 0; k < closed; ++k) {
+      own = own || gap(&a[6 * k], q.data()) < 1e-6;
+    }
+    missed += own ? 0 : 1;
+    bool same = closed == eliminated;
+    for (int k = 0; k < closed && same; ++k) {
+      bool found = false;
+      for (int m = 0; m < eliminated && !found; ++m) {
+        found = gap(&a[6 * k], &b[6 * m]) < 1e-4;
+      }
+      same = found;
+    }
+    disagreed += same ? 0 : 1;
+  }
+  EXPECT_EQ(missed, 0);
+  EXPECT_EQ(disagreed, 0);
+}
+
 TEST(Parallel, TheRouteIsTakenAndOtherArmsAreNot) {
   std::string why;
   const auto ur = varietas::ik::six_joint_solver::build(varietas_test::ur_style_six(), &why);

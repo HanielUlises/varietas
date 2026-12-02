@@ -16,6 +16,7 @@
 #include "varietas/ik/general_6r.hpp"
 #include "varietas/ik/general_6r_kernel.hpp"
 #include "varietas/ik/general_6r_solver.hpp"
+#include "varietas/ik/six_joint_solver.hpp"
 #include "varietas/kinematics/chain.hpp"
 #include "varietas/kinematics/rigid_transform.hpp"
 
@@ -36,6 +37,16 @@
 // where a folded placement falls inside it; that side is then interpolated at
 // each query from the arm in doubles, as the pose's side always is, and
 // otherwise kept exactly as the formulation computed it over Q.
+//
+// Where the held joints are all at the ends of the chain, before the six or
+// after them, holding them only moves the base or the tool of the six between,
+// whose shape is then fixed. Those six take the best route they admit
+// (varietas/ik/six_joint_solver.hpp): a wrist or a shoulder where three axes
+// meet, the closed form for three parallel axes, tens of microseconds rather
+// than a tenth of a millisecond. The Franka Panda with its last joint held, as
+// IKFast holds it, has its first three axes meeting at the shoulder. The
+// elimination is formulated all the same, since it is what an emitted header
+// carries.
 namespace varietas {
 namespace ik {
 
@@ -159,7 +170,28 @@ class redundant_solver {
       const auto there = six_r::lhs_tensor(six_r::loop_of(other, arr.reversed), arr);
       h.varies[k] = there != solver->formulation().lhs[solver->cuts()[k]];
     }
+
+    std::size_t first = 0;
+    if (auto six = between(folded, free_joints, &first)) {
+      s.first_ = static_cast<int>(first);
+      s.six_.emplace(std::move(*six));
+    }
     return s;
+  }
+
+  // Whether holding these joints leaves six that take a closed form: they are
+  // all before the six or after them, and the six admit one. Milliseconds,
+  // without the elimination, for choosing which joints to hold.
+  static bool closed_form_holding(const chain<rational>& robot,
+                                  std::vector<std::size_t> free_joints) {
+    std::sort(free_joints.begin(), free_joints.end());
+    const chain<rational> folded = robot.fold_fixed_joints();
+    if (free_joints.empty() || folded.joints().size() != free_joints.size() + 6 ||
+        free_joints.back() >= folded.joints().size()) {
+      return false;
+    }
+    std::size_t first = 0;
+    return between(folded, free_joints, &first).has_value();
   }
 
   std::size_t num_joints() const noexcept { return static_cast<std::size_t>(held_.joints); }
@@ -191,16 +223,104 @@ class redundant_solver {
   // `free_values`, num_joints() angles each, into `out`, at most `capacity`.
   int solve(const double* free_values, const double* position, const double* rotation,
             double* out, int capacity, six_r_kernel::report* report = nullptr) const {
+    if (six_) {
+      return solve_between(free_values, position, rotation, out, capacity);
+    }
     return six_r_kernel::solve_held(held_, free_values, position, rotation, out, capacity, {},
                                     report);
   }
 
+  // How the six joints that are not held are solved, for logs.
+  std::string description() const {
+    return six_ ? "held joints at the ends, the six between " + six_->description()
+                : std::string("solved by elimination with the free joints held");
+  }
+
+  // Whether the six that are not held are solved in closed form.
+  bool closed_form() const noexcept { return six_.has_value(); }
+
  private:
   redundant_solver() = default;
+
+  // The held joints all before the six or after them: the six between, with
+  // their own first placement and no tool, by a closed form, and in `first`
+  // the index of the first of them. Nothing otherwise.
+  static std::optional<six_joint_solver> between(const chain<rational>& folded,
+                                                 const std::vector<std::size_t>& free_joints,
+                                                 std::size_t* first) {
+    std::size_t f = 0;
+    while (f < free_joints.size() && free_joints[f] == f) {
+      ++f;
+    }
+    for (std::size_t k = f; k < free_joints.size(); ++k) {
+      if (free_joints[k] < f + 6) {
+        return std::nullopt;
+      }
+    }
+    chain<rational> middle(folded.name() + "_between");
+    for (std::size_t i = f; i < f + 6; ++i) {
+      middle.add_joint(folded.joints()[i]);
+    }
+    *first = f;
+    return six_joint_solver::build_closed_form(middle);
+  }
+
+  // The held joints before the six move their base, those after their tool:
+  // the six reach base^-1 * pose * tool^-1.
+  int solve_between(const double* free_values, const double* position, const double* rotation,
+                    double* out, int capacity) const {
+    namespace k = six_r_kernel;
+    const int n = held_.joints;
+    const int last = first_ + 6;
+    double value[k::max_joints] = {};
+    for (int f = 0; f < held_.free_count; ++f) {
+      value[held_.free[f]] = free_values[f];
+    }
+    const auto link = [&](int i) {
+      const k::vector3 axis = k::to_vector(held_.axis[i]);
+      const k::motion move = held_.prismatic[i]
+                                 ? k::motion{k::matrix3::Identity(), value[i] * axis}
+                                 : k::motion{k::rotation_about(axis, std::cos(value[i]),
+                                                               std::sin(value[i])),
+                                             k::vector3::Zero()};
+      return k::motion{k::to_matrix(held_.rotation[i]), k::to_vector(held_.translation[i])} * move;
+    };
+    k::motion base, tool{k::to_matrix(held_.tool_rotation), k::to_vector(held_.tool_translation)};
+    for (int i = 0; i < first_; ++i) {
+      base = base * link(i);
+    }
+    for (int i = n - 1; i >= last; --i) {
+      tool = link(i) * tool;
+    }
+    k::matrix3 r;
+    r << rotation[0], rotation[1], rotation[2], rotation[3], rotation[4], rotation[5], rotation[6],
+        rotation[7], rotation[8];
+    const k::motion pose =
+        base.inverse() * k::motion{r, k::vector3(position[0], position[1], position[2])} *
+        tool.inverse();
+    double p[3], m[9], six[48 * 6];
+    for (int i = 0; i < 3; ++i) {
+      p[i] = pose.t[i];
+      for (int j = 0; j < 3; ++j) {
+        m[3 * i + j] = pose.r(i, j);
+      }
+    }
+    const int found = six_->solve(p, m, six, std::min(capacity, 48));
+    for (int c = 0; c < found; ++c) {
+      for (int i = 0; i < n; ++i) {
+        out[n * c + i] = i >= first_ && i < last ? six[6 * c + i - first_]
+                         : held_.prismatic[i]       ? value[i]
+                                                    : k::wrap(value[i]);
+      }
+    }
+    return std::max(found, 0);
+  }
 
   std::vector<std::size_t> free_;
   six_r_kernel::held_arm held_;
   std::size_t configurations_ = 0;
+  int first_ = 0;
+  std::optional<six_joint_solver> six_;
 };
 
 }  // namespace ik
