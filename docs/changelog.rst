@@ -20,6 +20,13 @@ Unreleased
   singular ones among them (``test_ik_types_grid``), and ``test_closed_grid``
   runs the closed forms and the elimination on such grids, checking that every
   answer reaches its pose and that regular configurations come back.
+* The closed form for three parallel axes returned nothing where the elbow is
+  straight and the wrist singular, at 52 of a grid's 4096 poses: the sixth
+  joint, free along a curve of configurations there, was taken at 0, where the
+  planar arm is out of reach; it is now chosen on the curve. The elimination
+  merged clustered roots where two configurations share a joint at a half
+  turn, whose tangent is infinite; clusters are now separated in turned
+  charts. ``test_closed_grid`` carries no known gaps.
 * ``pose_error`` takes the angle itself past a quarter turn. Half the sum of
   the cross products of the frames' columns is the sine of the angle, which
   vanishes at a half turn, so a configuration half a turn off in orientation
