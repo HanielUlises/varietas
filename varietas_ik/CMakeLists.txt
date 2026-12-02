@@ -102,6 +102,11 @@ if(BUILD_TESTING)
   target_link_libraries(test_ik_types_grid ${PROJECT_NAME})
   target_include_directories(test_ik_types_grid PRIVATE test)
 
+  # The closed forms of six joints and of held arms on the same grid.
+  ament_add_gtest(test_closed_grid test/test_closed_grid.cpp TIMEOUT 900)
+  target_link_libraries(test_closed_grid ${PROJECT_NAME})
+  target_include_directories(test_closed_grid PRIVATE test)
+
   # Prismatic joints in the elimination.
   ament_add_gtest(test_prismatic test/test_prismatic.cpp TIMEOUT 600)
   target_link_libraries(test_prismatic ${PROJECT_NAME})
