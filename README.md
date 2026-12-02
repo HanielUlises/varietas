@@ -368,7 +368,7 @@ Two negative results are worth as much as the positive one.
 | Newton refinement in the generated solver | complete |
 | Factorisation over $\mathbb{Q}$ | complete, in any number of variables, by Zassenhaus's algorithm and Hensel lifting |
 | Decomposition along the factors | complete: an exact union of pieces none of whose basis elements factors over $\mathbb{Q}$ |
-| Irreducible components | not begun |
+| Irreducible components | complete over $\mathbb{Q}$, by projection; not yet over its extensions |
 
 `emit` takes a system solved over $\mathbb{Q}(\boldsymbol{p})$, with the pose adjoined to the coefficient field rather than to the polynomial ring so that one basis answers every pose instead of one basis per pose, and writes a header. It holds the action matrices as expressions in the pose, the coordinates of each variable's normal form (a variable is usually not a standard monomial, having been reduced away), the `order_id` the basis was computed under, and a guard on every denominator, so a pose on the locus the parametric basis fails to describe is refused rather than answered with infinities.
 
@@ -441,4 +441,4 @@ The pose has to be exact, and that is not a formality either. A target assembled
 
 The last thing worth knowing is that asking for a full pose from an arm with too few joints is not a harmless over-specification. The poses a three-joint arm can strike form a three-dimensional subvariety of a six-dimensional space, so a target moved even slightly off it is unreachable in the strict sense: the ideal becomes the unit ideal and the answer is no configuration at all, rather than a configuration that nearly works. `urdf_solve` says so in those words. Asking such an arm for a position instead returns the four postures it genuinely has: the same four the decoupled generated solver returns, by an entirely different computation, which is the cross-check the two paths give each other.
 
-Factorisation over $\mathbb{Q}$ is done and the decomposition along its factors is done; the irreducible components, which need a prime decomposition and factorisation over extensions of $\mathbb{Q}$, are what is left.
+Factorisation over $\mathbb{Q}$ is done, the decomposition along its factors is done, and so are the irreducible components over $\mathbb{Q}$: each piece is projected to a hypersurface in one more coordinate than its dimension, whose factors are the images of its components, and three skew lines on one cubic surface come back as three though no basis element factors. Components defined only over an extension of $\mathbb{Q}$, as $y^2 = 2x^2$ is two planes over $\mathbb{Q}(\sqrt 2)$, are what is left.

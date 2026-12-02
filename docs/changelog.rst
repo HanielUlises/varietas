@@ -2,6 +2,22 @@
 Changelog
 =========
 
+Unreleased
+==========
+
+.. rubric:: Decomposition
+
+* ``irreducible_components``, the components of a variety over :math:`\Q`.
+  Each piece of the split along factors is projected to the space of a maximal
+  independent set and one random linear combination of the other variables;
+  the irreducible factors of the image's polynomial are the images of the
+  components over that space, each cut out by saturating with leading
+  coefficients, and the rest is decomposed in turn. Every component is
+  projected again to confirm it. Three skew lines whose ideal has no basis
+  element that factors come back as three, two pairs of points each defined
+  over :math:`\Q` as two, and the three pieces of the anthropomorphic arm's
+  singular locus are confirmed irreducible, in two seconds.
+
 0.3.0
 =====
 

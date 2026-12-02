@@ -60,11 +60,11 @@ refuses, the last being the largest part, and deliberately.
    * - Factorisation over :math:`\Q`
      - complete, any number of variables
    * - Decomposition along the factors
-     - complete, exact union; pieces not yet irreducible
+     - complete, exact union
    * - Irreducible components
-     - not begun
+     - complete over :math:`\Q`; not yet over its extensions
 
-The unfinished row is :doc:`roadmap`.
+The unfinished half of the last row is in the :doc:`roadmap`.
 
 What refusal looks like
 =======================

@@ -134,13 +134,21 @@ two: the elbow straight, the elbow folded, and the tool on the base axis with
 the elbow free. With equal links the folded elbow also puts the tool on the
 axis, and the branch that reaches it a second time is recognised as covered.
 
+Those three are its irreducible components over :math:`\Q`, which
+:cpp:func:`varietas::irreducible_components` decides by a projection that sees
+reducibility no basis element shows. The third might have been two, since the
+tool is on the axis when :math:`q_2 + q_3/2 = \pm\pi/2`; but :math:`q_3/2` is
+defined only up to :math:`\pi`, a whole turn of the elbow carries one branch to
+the other, and on the torus of joint angles they are one curve.
+
 What is not claimed
 ===================
 
-A prime decomposition. A piece is a variety none of whose basis elements
-factors over :math:`\Q`, which is weaker than irreducible: a component that
-only separates over an extension of :math:`\Q`, or that no single basis element
-shows, stays inside its piece (:doc:`../roadmap`). The decomposition is also of
-the variety, not of the ideal, so the pinched torus's :math:`z^2` becomes
-:math:`z` in it, and the order of contact is left to the image ideal, which
-keeps it.
+Components over an extension of :math:`\Q`. A piece of the decomposition is a
+variety none of whose basis elements factors over :math:`\Q`, which is weaker
+than irreducible; :cpp:func:`varietas::irreducible_components` closes that gap
+over :math:`\Q`, but a component that only separates over an extension, as
+:math:`y^2 = 2x^2` is two planes over :math:`\Q(\sqrt 2)`, stays one
+(:doc:`../roadmap`). Both are of the variety, not of the ideal, so the pinched
+torus's :math:`z^2` becomes :math:`z`, and the order of contact is left to the
+image ideal, which keeps it.

@@ -16,6 +16,7 @@
 
 #include <gtest/gtest.h>
 
+#include "varietas/codegen/components.hpp"
 #include "varietas/codegen/decompose.hpp"
 #include "varietas/codegen/rational.hpp"
 #include "varietas/core/ideal/dimension.hpp"
@@ -348,6 +349,41 @@ TEST(singular, the_anthropomorphic_arm_is_singular_on_three_pieces) {
   // The folded elbow is reached twice, from the elbow and from the shoulder,
   // and the second time is recognised as already held.
   EXPECT_GE(statistics.covered + statistics.redundant, 1u);
+}
+
+TEST(singular, the_three_pieces_of_the_anthropomorphic_arm_are_its_irreducible_components) {
+  // The split along factors finds three pieces, and nothing it does says
+  // they cannot split further. The components over Q are the same three: the
+  // straight elbow, the folded elbow, and the tool on the base axis, whose two
+  // branches q2 + q3 / 2 = +-pi / 2 are one curve on the torus, since q3 / 2 is
+  // defined only up to pi and a whole turn of the elbow carries one branch to
+  // the other.
+  const auto basis = varietas::singular_ideal<6>(anthropomorphic(), varietas::position_rows());
+  const auto components = varietas::irreducible_components(basis);
+  ASSERT_EQ(components.size(), 3u);
+
+  const joint_polynomial<6> one = joint_polynomial<6>::constant(q(1));
+  const joint_polynomial<6> on_axis =
+      cosine<6>(1) + cosine<6>(1) * cosine<6>(2) - sine<6>(1) * sine<6>(2);
+  int straight = 0;
+  int folded = 0;
+  int shoulder = 0;
+  for (const auto& component : components) {
+    EXPECT_EQ(component.dimension.dimension, 2u);
+    const varietas::ideal<rational, 6, grevlex> branch(component.basis);
+    if (branch.contains(cosine<6>(2) - one)) {
+      ++straight;
+    } else if (branch.contains(cosine<6>(2) + one)) {
+      ++folded;
+    } else {
+      ++shoulder;
+      EXPECT_TRUE(branch.contains(on_axis));
+      EXPECT_FALSE(branch.contains(sine<6>(2)));
+    }
+  }
+  EXPECT_EQ(straight, 1);
+  EXPECT_EQ(folded, 1);
+  EXPECT_EQ(shoulder, 1);
 }
 
 TEST(singular, decomposing_the_pinched_image_forgets_the_order_of_contact) {

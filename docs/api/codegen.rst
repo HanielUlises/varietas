@@ -185,6 +185,42 @@ Decomposition
    found, and reducibility no single basis element shows is not seen. The
    decomposition is of the variety, so repeated factors are taken once.
 
+``varietas/codegen/components.hpp``
+
+.. cpp:function:: template<std::size_t N, class Order> \
+                  std::vector<variety_component<N, Order>> \
+                  irreducible_components(const std::vector<polynomial<rational, N, Order>>& generators, \
+                                         component_statistics* statistics = nullptr, \
+                                         const component_options& options = {})
+
+   The irreducible components of :math:`\V(I)` over :math:`\Q`, each a reduced
+   Gröbner basis under ``Order`` whose variety is the component, with its
+   :cpp:struct:`affine_dimension`, largest first. An empty variety has none.
+
+   After the split along factors, each piece :math:`\V(J)` of dimension
+   :math:`d` is projected: :math:`u`, a maximal set of independent variables,
+   and one more coordinate :math:`t`, a linear combination of the others with
+   random coefficients. The generators of :math:`J` eliminated down to
+   :math:`(u, t)` have a greatest common divisor :math:`f`, the polynomial of
+   the image of the components that lie over all of :math:`u`-space, and for a
+   general :math:`t` those components correspond one to one with the
+   irreducible factors of :math:`f` over :math:`\Q`. The component of a factor
+   :math:`p` is :math:`J + (p)` saturated by the leading coefficients in
+   :math:`u` of its Gröbner basis under an order that eliminates the other
+   variables first, which keeps what :math:`J + (p)` spans over
+   :math:`\Q(u)`. The rest of :math:`\V(J)` lies over the leading
+   coefficients of :math:`J` itself, and is decomposed in turn; a component
+   found again inside another is dropped, by containment of varieties decided
+   by saturation.
+
+   Every component is projected again with fresh coefficients and split if it
+   splits, so a :math:`t` that merged two components is caught unless the
+   second is unlucky too: the components are right with high probability, the
+   rest of the computation exactly. **Over** :math:`\Q` means that
+   :math:`y^2 - 2x^2` is one component, since neither of its planes is defined
+   over :math:`\Q`. The ideals returned have the components as varieties and
+   are not radicals.
+
 Reconstruction
 ==============
 

@@ -117,23 +117,23 @@ except for one diagonal scaling, and could share most of the elimination. A
 sparse interpolation, Zippel's or Ben-Or and Tiwari's, would need fewer
 samples as well.
 
-Irreducible components
-======================
+Components over extensions of the rationals
+==============================================
 
-**Why.** :cpp:func:`varietas::decompose` finds its own splittings now, and a
-singular locus comes back as pieces rather than as one ideal the caller has to
-probe: on the anthropomorphic arm, the straight elbow, the folded elbow, and the
-tool on the base axis. But a piece is only a variety none of whose basis
-elements factors over :math:`\Q`, and that is weaker than irreducible in two
-ways. A factorisation over an extension of :math:`\Q` is not seen, so
-:math:`y^2 - 2x^2` is one piece though it is two planes; and reducibility that
-no single basis element shows is not seen either.
+**Why.** :cpp:func:`varietas::irreducible_components` finds the components of
+a variety over :math:`\Q`, including those no single basis element shows: three
+skew lines on one cubic surface, two pairs of points each defined over
+:math:`\Q`. What it cannot find is a component that is defined only over an
+extension: :math:`y^2 - 2x^2` is two planes over :math:`\Q(\sqrt 2)`, and one
+component over :math:`\Q`. For a singular locus that matters when the pieces
+are real, as those two planes are.
 
-**What is needed.** A prime decomposition: the minimal primes of the ideal,
-by the method of Gianni, Trager and Zacharias or of Eisenbud, Huneke and
-Vasconcelos, each reducing to a zero-dimensional problem in general position
-and to factorisation over an algebraic extension of :math:`\Q`. The
-factorisation over :math:`\Q` that both need is in place.
+**What is needed.** Factorisation over an algebraic extension of :math:`\Q`,
+by Trager's norm method on the multivariate factorisation already in place, or
+an absolute factorisation of the image polynomial :math:`f` the projection
+already computes: its factors over :math:`\overline{\Q}`, grouped into orbits,
+are the components over each field of definition, and the real ones are those
+whose field embeds in :math:`\mathbb{R}`.
 
 **What the factorisation still lacks.** The leading coefficient in the main
 variable is imposed whole on both halves of each division rather than shared
