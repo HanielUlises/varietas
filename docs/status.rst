@@ -45,14 +45,22 @@ refuses, the last being the largest part, and deliberately.
      - complete
    * - Joint ranges in generated and runtime solvers
      - complete
+   * - A spherical wrist after two parallel axes, full pose
+     - complete, closed form in the kernel, about 3 µs a pose, as fast as
+       IKFast on the same arms
+   * - A spherical wrist after a shoulder pair, either way round, full pose
+     - complete, closed form in the kernel, about 3 µs a pose
    * - Three parallel axes, the last two meeting, full pose
-     - complete, closed form, about 15 µs a pose
+     - complete, closed form, about 8 µs a pose, the corner where the elbow
+       is straight and the wrist singular among them
    * - Six joints of any shape by elimination, full pose
-     - complete, every configuration, a tenth of a millisecond a pose
+     - complete, every configuration, a tenth of a millisecond a pose, for
+       an arm that admits none of the closed forms
    * - Prismatic joints in the elimination
      - complete, anywhere but the joint a cut removes
    * - More than six joints, some held (free joints)
-     - complete, in process, as a header and in MoveIt
+     - complete, in process, as a header and in MoveIt; by a closed form
+       where the six admit one, about 4 µs a pose on the iiwa and the Panda
    * - IKFast's sixteen kinds of target
      - complete, in process, as a header and in MoveIt
    * - MoveIt kinematics plugin
@@ -229,8 +237,11 @@ The chain recovers exactly, with the audit moving no joint by more than
 more than a tool position can constrain, so ``urdf_codegen`` says so and stops.
 With ``--elimination --free lbr_iiwa_joint_3`` it holds the third joint, as
 IKFast holds a free joint, and writes a header for the full pose, eight
-configurations for each value of the held joint (:doc:`guide/general_6r`);
-the MoveIt plugin does the same and sweeps the held joint.
+configurations for each value of the held joint (:doc:`guide/general_6r`).
+With the third joint held, its first two axes and its last three still meet,
+so the six left take the closed form for a shoulder pair and a wrist, in
+process and in the header, about 4.5 µs a pose; the MoveIt plugin does the
+same and sweeps the held joint.
 
 Truncating the chain does not rescue it either. Taking the tip to be
 ``lbr_iiwa_link_3`` gives three joints, but that link's frame is the third
@@ -243,12 +254,14 @@ where a well-posed three-joint positioning problem appears.**
 That is a fair summary of the reach of the parametric path, which is a tool for
 positioning subsystems of up to three joints, not for a seven-axis
 manipulator, and the thing it does well is refuse promptly and say which of the
-three reasons applies. Full poses of whole arms are the elimination's.
+three reasons applies. Full poses of whole arms are taken by the closed forms
+where the arm admits one, and by the elimination otherwise.
 
 The fixed-pose path
 ===================
 
-Six joints at a full pose take tens of seconds, by a basis over :math:`\Q`
-lifted from :math:`\F_p` from equations split at the middle of the chain;
+Six joints at a full pose take about eight seconds, four on an arm of the
+Universal Robots shape, by a basis over :math:`\Q` lifted from :math:`\F_p`
+from equations split at the middle of the chain;
 by Buchberger over :math:`\Q` they had not finished in eight minutes. See
 :doc:`guide/pose_ik` for the timings.

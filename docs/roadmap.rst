@@ -29,9 +29,11 @@ Roots that a cut always has
 **Why.** Some cuts have roots that are no configuration at the same tangents
 at every pose: on a spherical wrist with skewed axes, some complete cuts have
 four at each of two. They coincide, so every query by such a cut takes the
-fallback for coinciding roots, and the solver can use the cut only as a
-backup (:doc:`guide/general_6r`). An arm all of whose complete cuts were like
-that would pay the fallback on every query.
+fallback for coinciding roots, and the elimination can use the cut only as a
+backup (:doc:`guide/general_6r`). That arm itself no longer pays it, since its
+first two axes meet and ``six_joint_solver`` takes the closed form for a
+shoulder pair and a wrist; but an arm with no closed form all of whose
+complete cuts were like that would pay the fallback on every query.
 
 **What is needed.** The factor of :math:`\det\Sigma(x)` that does not depend
 on the pose, as the greatest common divisor of the determinants at two poses,

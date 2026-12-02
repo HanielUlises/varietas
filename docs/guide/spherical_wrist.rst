@@ -20,6 +20,14 @@ then supply is split into its three joint angles in closed form.
 On the industrial arm in ``varietas_urdf/test/data/industrial_6r.urdf`` this
 takes under two seconds and writes a header that solves the full pose.
 
+In process and in MoveIt, :cpp:class:`varietas::ik::six_joint_solver` takes a
+faster route first where the arm allows it: when the three joints before the
+wrist have two parallel axes or a pair of axes that meet, as the usual
+industrial geometry and the KUKA iiwa's do, the whole arm has a closed form in
+the elimination's kernel, about 3 µs a pose, as fast as IKFast's
+(:doc:`general_6r`). This page describes the split for any other arm with a
+wrist centre, and the header ``--wrist`` writes.
+
 What is exact and what is closed form
 =====================================
 

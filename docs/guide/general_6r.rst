@@ -2,8 +2,8 @@
 Six joints by elimination
 =========================
 
-Most industrial arms have a spherical wrist, and :doc:`spherical_wrist` solves
-them by splitting at the wrist centre. Many arms do not. An arm of the
+Most industrial arms have a spherical wrist, and are solved in closed form
+(below, and :doc:`spherical_wrist`). Many arms do not. An arm of the
 Universal Robots shape has three parallel axes and a wrist whose axes are
 offset from one another, and a general arm of six revolute joints has no
 structure at all and up to sixteen configurations at a pose. The fixed-pose
@@ -114,7 +114,10 @@ equal, so that every root is one.
 
 The last arm has no exact cut. Its best has sixteen roots for eight
 configurations, and the solver discards the eight by the pose they reach. The
-build is nearly all the F4 image.
+build is nearly all the F4 image. Its first two axes meet, so
+:cpp:class:`varietas::ik::six_joint_solver` solves it in closed form instead
+(below); the figures here are the elimination's, as
+:cpp:class:`varietas::ik::general_6r_solver` gives them.
 
 A query
 =======
@@ -148,11 +151,16 @@ first badly conditioned solves by the next as well.
 **Symmetric and singular poses.** At the poses robots are commanded to, a tool
 pointing straight down say, several configurations often share the kept angle,
 and then :math:`\Sigma` has a kernel holding all their monomials and no single
-vector of it is any of them. At a singular pose the configurations form a
-curve. In either case, or when an exact cut rejects a root, the pose is solved
-at a pose a ten-thousandth of a radian away, which is generic where it is not,
-and each configuration carried back by Levenberg and Marquardt's steps; at a
-singular pose they land on the curve, giving points of it. With the elbow of
+vector of it is any of them. The configurations are then separated inside that
+kernel: a basis of it by inverse iteration on a block of as many vectors as
+roots coincide, and a small eigenproblem on the monomials' own shift
+structure, in charts turned so that no shared angle is a half turn, whose
+tangent is infinite. At a singular pose the configurations form a curve.
+There, or where the separation does not account for every root, or when an
+exact cut rejects one, the pose is solved at a pose a ten-thousandth of a
+radian away, which is generic where it is not, and each configuration carried
+back by Levenberg and Marquardt's steps; at a singular pose they land on the
+curve, giving points of it. With the elbow of
 an arm of the Universal Robots shape straight and its wrist singular at once,
 which includes its zero configuration, the pose sits at a corner of the
 reachable poses that most nudges leave, and the roots rejected at the pose
@@ -198,16 +206,19 @@ two, where they coincide at every query and send it to the fallback. The trial
 runs that choose the cuts count how often each needs the fallback, so the
 solver leads with one whose extra roots never coincide. The symmetric poses of
 the other two special arms are mostly singular, and carrying configurations
-onto a curve is where their time goes; a pose whose roots coincide goes
-straight to a nudged pose rather than through the backup cuts, which would
-only see the same.
+onto a curve is where their time goes; a pose whose coinciding roots the
+separation cannot account for goes straight to a nudged pose rather than
+through the backup cuts, which would only see the same.
 
 Using it
 ========
 
-In process, :cpp:class:`varietas::ik::six_joint_solver` chooses the route: the
-wrist split where the arm has a wrist centre, elimination otherwise.
-:cpp:class:`varietas::ik::general_6r_solver` is elimination alone.
+In process, :cpp:class:`varietas::ik::six_joint_solver` chooses the route, in
+this order: the closed forms with a spherical wrist or shoulder below, the
+wrist split of :doc:`spherical_wrist`, the closed form for three parallel
+axes, and the elimination for an arm that admits none of them; its
+``description()`` says which. :cpp:class:`varietas::ik::general_6r_solver` is
+elimination alone.
 
 .. code-block:: cpp
 
@@ -228,8 +239,42 @@ returns, to the last bit, which the tests check.
 
    ros2 run varietas_urdf urdf_codegen ur_style_6r.urdf ur_ik.hpp --name ur_ik --elimination
 
-In MoveIt, the plugin (:doc:`moveit`) takes this route by itself for an arm
-without a wrist centre.
+In MoveIt, the plugin (:doc:`moveit`) chooses the route the same way, and
+takes the elimination by itself for an arm that admits no closed form.
+
+A spherical wrist in closed form
+================================
+
+An arm whose last three axes meet at a wrist centre :math:`C` has a closed
+form whenever its first three joints do, and two shapes cover most arms that
+are built. Written as a product of exponentials about the axes at the zero
+configuration, the wrist joints fix :math:`C`, so the target fixes the point
+:math:`W` it goes to.
+
+* **Two parallel axes**, the second and third, across the first, as on the
+  arms of KUKA, ABB and FANUC: the parallel joints move nothing along their
+  direction :math:`n`, so the first joint alone sets :math:`n \cdot W`, one
+  equation in its cosine and sine, two solutions; the parallel joints are then
+  a planar arm placing :math:`C` at :math:`W`, the third from the distance to
+  the second axis, two solutions, the second from the angle.
+* **A shoulder pair**, the first two axes meeting at a point :math:`S`, the
+  third through neither point: the distance from :math:`S` to :math:`W`
+  depends on the third joint alone, Paden and Kahan's third subproblem, two
+  solutions, and the first two then carry :math:`C` to :math:`W` about
+  :math:`S`, their second, two more.
+
+The wrist is then a rotation about three meeting axes, Paden and Kahan's
+second subproblem and a last turn: eight configurations at most. Each is
+checked by where it puts the wrist centre and whether its last turn is a turn
+at all, which costs far less than the arm's forward kinematics, and only one
+that fails, near a boundary of a subproblem, is taken through Newton's steps.
+Either shape taken from the tool, a spherical shoulder, is solved as that arm
+reversed, which reaches the inverse pose at the same angles in the reverse
+order. Whether an arm has a shape is decided over :math:`\Q` on the exact
+chain, and its frame at the zero configuration is computed once. Against
+IKFast's own generated solvers for the KUKA KR6 R900 and the ABB IRB 4600 it
+returns the same configurations at every one of 2000 random poses, in about
+3.5 µs a pose to IKFast's 3 (:doc:`ik_types`).
 
 Three parallel axes in closed form
 ==================================
@@ -251,7 +296,12 @@ the third to fifth axes parallel and the first two meeting, is the arm taken
 from its tool. :cpp:class:`varietas::ik::six_joint_solver` takes this route
 after the wrist split and before the elimination. On the arm of the Universal
 Robots shape it returns the same configurations as the elimination at every
-one of 2000 random poses, in a median of 13.5 µs against 120.
+one of 2000 random poses, in a median of about 8 µs against 120. Where the
+wrist is singular, the sixth axis along the parallel ones, the sixth joint is
+free along a curve of configurations; the squared distance the planar arm must
+reach is then a sinusoid in it, and it is chosen where that distance lies
+within the planar arm's reach, so that the corner where the elbow is straight
+and the wrist singular at once is solved too.
 
 Prismatic joints
 ================
@@ -290,9 +340,8 @@ Arms with a shoulder whose two axes meet and a spherical wrist, the KUKA
 iiwa among them, have two exact symmetries, the flip of the wrist and the
 flip of the shoulder, and between them every joint's angle is shared by
 pairs of configurations at every pose. The roots of :math:`\det\Sigma` then
-coincide in pairs, and the configurations are separated inside the kernel of
-:math:`\Sigma` at each root, by a small eigenproblem on the monomials' own
-shift structure.
+coincide in pairs at every pose, and the elimination separates them inside
+the kernel of :math:`\Sigma` as it does at any pose where roots coincide.
 
 .. code-block:: cpp
 
@@ -312,15 +361,16 @@ distance fixes the third of them, Paden and Kahan's third subproblem, the
 direction the first two, their second, and the wrist is a rotation. The same
 shape taken from the tool is solved as that. The iiwa with any one joint held
 is of the shape, and so is the Panda with its last held, read from the tool;
-each takes about 12 µs a query rather than the elimination's 100 to 130.
+each takes about 4 µs a query rather than the elimination's 100 to 130.
 Otherwise, held joints that are all at the ends of the chain only move the
 base or the tool of the six between, whose shape is then fixed, and those six
 take a spherical wrist or shoulder or three parallel axes where they admit
 one. Any other six are solved by elimination. ``urdf_codegen --elimination
 --free J`` writes the held solver as a header, whose ``solve`` takes the held
-values first; it carries the shoulder-pair closed form, and solves by
-elimination where the solver in process takes a route for held ends. The
-MoveIt plugin sweeps the held values (:doc:`moveit`).
+values first; it carries the closed forms, prepared once where the held
+joints are at the ends, and solves by elimination only where the solver in
+process takes the wrist split or the three parallel axes for the six between
+held ends. The MoveIt plugin sweeps the held values (:doc:`moveit`).
 
 What it does not do
 ===================
