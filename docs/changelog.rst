@@ -5,6 +5,14 @@ Changelog
 Unreleased
 ==========
 
+.. rubric:: Coinciding roots
+
+* The configurations of a cluster of coinciding roots are found from its
+  near-kernel by block inverse iteration rather than a singular value
+  decomposition, about ten times cheaper. Arms whose symmetries make roots
+  coincide at every pose gain most: the Franka Panda with its last joint held
+  takes 130 µs a pose rather than 230, every configuration still found.
+
 .. rubric:: Three parallel axes
 
 * ``parallel_form`` and ``six_r_kernel::solve_parallel``, the closed form for an

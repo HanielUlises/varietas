@@ -300,9 +300,12 @@ shift structure.
    const double held = 0.3;
    const int found = solver->solve(&held, position, rotation_row_major, out, 8);
 
-On an arm of the iiwa's shape with its third joint held, and on a general
+On an arm of the iiwa's shape with its third joint held, on the Franka Panda
+with its last joint held, as IKFast's Panda solver holds it, and on a general
 arm of seven joints with its first, fourth or last held, the configuration
-that made the pose comes back at every one of 1000 random poses. ``urdf_codegen
+that made the pose comes back at every one of 1000 random poses. The Panda's
+offsets give it no closed form here, and its shoulder's paired configurations
+are separated at every pose; a query takes about 130 µs. ``urdf_codegen
 --elimination --free J`` writes the same as a header, whose ``solve`` takes
 the held values first; the MoveIt plugin sweeps them (:doc:`moveit`).
 

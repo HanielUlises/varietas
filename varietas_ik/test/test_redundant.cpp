@@ -95,6 +95,9 @@ TEST(Redundant, AnArmOfTheIiwasShapeWithItsUpperArmHeld) {
   holds_and_solves(varietas_test::iiwa_shaped_seven(), 2);
 }
 
+// The Franka Panda with its last joint held, as IKFast's Panda solver holds it.
+TEST(Redundant, TheFrankaPandaWithItsLastJointHeld) { holds_and_solves(varietas_test::panda(), 6); }
+
 TEST(Redundant, AGeneralArmWithAnyOfItsJointsHeld) {
   holds_and_solves(varietas_test::general_seven(), 3);
   holds_and_solves(varietas_test::general_seven(), 0);

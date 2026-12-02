@@ -842,10 +842,30 @@ inline cut_outcome solve_cut(const data& d, const cut& c, const motion& target, 
     // m = K c with m(i + 1, j) + lambda m(i, j + 1) = (x_a + lambda x_b) m(i, j)
     // for i < 3, j < 2: a k x k eigenproblem whose eigenvectors are the
     // configurations' monomials, lambda separating those that share x_a too.
+    // The near-kernel by block inverse iteration: k vectors, two solves
+    // each with the matrix shifted a little off the root, orthonormalised. As
+    // with one root, the matrix being singular to rounding along exactly this
+    // subspace is what makes two steps enough; an SVD would cost ten times as
+    // much, and a symmetric arm has a cluster at every pose.
     const int k = std::min(multiplicity, 6);
-    const Eigen::JacobiSVD<sigma_matrix> svd(c0 + yr * c1 + yr * yr * leading,
-                                             Eigen::ComputeFullV);
-    const Eigen::Matrix<double, 12, Eigen::Dynamic> kernel = svd.matrixV().rightCols(k);
+    const double shift = yr + 1e-10 * (1.0 + std::abs(yr));
+    const lu12 at(c0 + shift * c1 + shift * shift * leading);
+    Eigen::Matrix<double, 12, Eigen::Dynamic> block(12, k);
+    for (int col = 0; col < k; ++col) {
+      for (int i = 0; i < 12; ++i) {
+        block(i, col) = std::cos(1.0 + 0.7 * i + 2.3 * col);  // generic, fixed
+      }
+    }
+    for (int step = 0; step < 2; ++step) {
+      block = at.solve(block);
+      const Eigen::HouseholderQR<Eigen::Matrix<double, 12, Eigen::Dynamic>> qr_block(block);
+      block = qr_block.householderQ() * Eigen::Matrix<double, 12, Eigen::Dynamic>::Identity(12, k);
+    }
+    if (!block.allFinite()) {
+      coincide = true;
+      continue;
+    }
+    const Eigen::Matrix<double, 12, Eigen::Dynamic> kernel = block;
     constexpr double lambda = 0.6180339887498949;
     Eigen::Matrix<double, 6, Eigen::Dynamic> lower(6, k), upper(6, k);
     int row = 0;

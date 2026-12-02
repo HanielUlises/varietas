@@ -1,6 +1,8 @@
 #ifndef VARIETAS_IK_TEST_ARMS_HPP
 #define VARIETAS_IK_TEST_ARMS_HPP
 
+#include <string>
+
 #include "varietas/codegen/rational.hpp"
 #include "varietas/kinematics/chain.hpp"
 #include "varietas/kinematics/rigid_transform.hpp"
@@ -361,6 +363,34 @@ inline chain<rational> general_prismatic_six() {
     robot.add_joint(j);
   }
   robot.set_tool(six.tool());
+  return robot;
+}
+
+// The Franka Panda, from its published modified Denavit-Hartenberg
+// parameters: seven joints about z, each placed by a quarter turn about x and
+// offsets of 82.5 and 88 mm that keep its shoulder, elbow and wrist from any
+// shape with a closed form here. With its last joint held, as IKFast holds it,
+// it is an arm of six for the elimination, and its shoulder's two axes meet,
+// so its configurations come in pairs that share angles.
+inline chain<rational> panda() {
+  const auto r = [](long n, long d) { return varietas::make_rational(n, d); };
+  const rational a[7] = {nil(), nil(), nil(), r(33, 400), r(-33, 400), nil(), r(11, 125)};
+  const rational d[7] = {r(333, 1000), nil(), r(79, 250), nil(), r(48, 125), nil(), nil()};
+  const int alpha[7] = {0, -1, 1, 1, -1, 1, 1};
+  chain<rational> robot("panda");
+  for (int i = 0; i < 7; ++i) {
+    varietas::matrix3<rational> rx = varietas::matrix3<rational>::identity();
+    if (alpha[i] != 0) {
+      rx(1, 1) = nil();
+      rx(2, 2) = nil();
+      rx(1, 2) = rational(-alpha[i]);
+      rx(2, 1) = rational(alpha[i]);
+    }
+    const vector3<rational> t = vector3<rational>(a[i], nil(), nil()) + rx * vector3<rational>(nil(), nil(), d[i]);
+    robot.add_joint(revolute_joint<rational>("p" + std::to_string(i + 1), vector3<rational>::unit(2),
+                                             rigid_transform<rational>(rx, t)));
+  }
+  robot.set_tool(at(nil(), nil(), r(107, 1000)));
   return robot;
 }
 
