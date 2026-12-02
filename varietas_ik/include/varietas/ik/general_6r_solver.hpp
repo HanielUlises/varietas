@@ -59,13 +59,12 @@ inline six_r_kernel::cut kernel_cut(const general_6r_formulation& f, std::size_t
   return c;
 }
 
-// The kernel's data: the arm, and the given admissible cuts in that order.
-inline six_r_kernel::data kernel_data(const general_6r_formulation& f,
-                                      const std::vector<std::size_t>& cuts) {
-  VARIETAS_ASSERT(f.ok() && !cuts.empty() &&
-                  cuts.size() <= static_cast<std::size_t>(six_r_kernel::max_cuts));
+// The kernel's data for an arm of six revolute joints, folded, with no cuts:
+// enough for its forward kinematics and for refine_from.
+inline six_r_kernel::data kernel_arm(const chain<rational>& folded) {
+  VARIETAS_ASSERT(folded.joints().size() == 6);
   six_r_kernel::data d;
-  const auto& joints = f.arm.joints();
+  const auto& joints = folded.joints();
   for (std::size_t i = 0; i < 6; ++i) {
     const auto& o = joints[i].origin;
     for (std::size_t r = 0; r < 3; ++r) {
@@ -78,10 +77,20 @@ inline six_r_kernel::data kernel_data(const general_6r_formulation& f,
   }
   for (std::size_t r = 0; r < 3; ++r) {
     for (std::size_t c = 0; c < 3; ++c) {
-      d.tool_rotation[r * 3 + c] = f.arm.tool().rotation()(r, c).get_d();
+      d.tool_rotation[r * 3 + c] = folded.tool().rotation()(r, c).get_d();
     }
-    d.tool_translation[r] = f.arm.tool().translation()[r].get_d();
+    d.tool_translation[r] = folded.tool().translation()[r].get_d();
   }
+  d.cut_count = 0;
+  return d;
+}
+
+// The kernel's data: the arm, and the given admissible cuts in that order.
+inline six_r_kernel::data kernel_data(const general_6r_formulation& f,
+                                      const std::vector<std::size_t>& cuts) {
+  VARIETAS_ASSERT(f.ok() && !cuts.empty() &&
+                  cuts.size() <= static_cast<std::size_t>(six_r_kernel::max_cuts));
+  six_r_kernel::data d = kernel_arm(f.arm);
   for (std::size_t k = 0; k < cuts.size(); ++k) {
     d.cuts[k] = kernel_cut(f, cuts[k]);
   }

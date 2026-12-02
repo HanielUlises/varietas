@@ -1,0 +1,56 @@
+<?xml version="1.0"?>
+<!-- A six-joint arm of the shape Universal Robots build, for the elimination.
+
+     A base turning about z, 89 mm up; then shoulder, elbow and first wrist
+     joint about three parallel axes, the upper arm 425 mm and the forearm
+     392 mm long; then a wrist joint about z and a last joint about y, each
+     axis offset from the one before so that no three meet. The lengths are
+     those of a common five-kilogram arm, and so are the ranges: a turn either
+     way, the elbow half a turn. No wrist centre, so nothing splits it there,
+     and at a general pose it has eight configurations, which the MoveIt plugin
+     finds by elimination. -->
+<robot name="ur_style_6r">
+  <link name="base_link"/>
+  <link name="shoulder_link"/>
+  <link name="upper_arm_link"/>
+  <link name="forearm_link"/>
+  <link name="wrist_1_link"/>
+  <link name="wrist_2_link"/>
+  <link name="wrist_3_link"/>
+  <link name="tool0"/>
+
+  <joint name="shoulder_pan_joint" type="revolute">
+    <parent link="base_link"/><child link="shoulder_link"/>
+    <origin xyz="0 0 0.089" rpy="0 0 0"/><axis xyz="0 0 1"/>
+    <limit lower="-6.283" upper="6.283" effort="150" velocity="3.15"/>
+  </joint>
+  <joint name="shoulder_lift_joint" type="revolute">
+    <parent link="shoulder_link"/><child link="upper_arm_link"/>
+    <origin xyz="0 0.136 0" rpy="0 0 0"/><axis xyz="0 1 0"/>
+    <limit lower="-6.283" upper="6.283" effort="150" velocity="3.15"/>
+  </joint>
+  <joint name="elbow_joint" type="revolute">
+    <parent link="upper_arm_link"/><child link="forearm_link"/>
+    <origin xyz="0 -0.12 0.425" rpy="0 0 0"/><axis xyz="0 1 0"/>
+    <limit lower="-3.1416" upper="3.1416" effort="150" velocity="3.15"/>
+  </joint>
+  <joint name="wrist_1_joint" type="revolute">
+    <parent link="forearm_link"/><child link="wrist_1_link"/>
+    <origin xyz="0 0 0.392" rpy="0 0 0"/><axis xyz="0 1 0"/>
+    <limit lower="-6.283" upper="6.283" effort="28" velocity="3.2"/>
+  </joint>
+  <joint name="wrist_2_joint" type="revolute">
+    <parent link="wrist_1_link"/><child link="wrist_2_link"/>
+    <origin xyz="0 0.093 0" rpy="0 0 0"/><axis xyz="0 0 1"/>
+    <limit lower="-6.283" upper="6.283" effort="28" velocity="3.2"/>
+  </joint>
+  <joint name="wrist_3_joint" type="revolute">
+    <parent link="wrist_2_link"/><child link="wrist_3_link"/>
+    <origin xyz="0 0 0.095" rpy="0 0 0"/><axis xyz="0 1 0"/>
+    <limit lower="-6.283" upper="6.283" effort="28" velocity="3.2"/>
+  </joint>
+  <joint name="tool0_mount" type="fixed">
+    <parent link="wrist_3_link"/><child link="tool0"/>
+    <origin xyz="0 0.082 0" rpy="0 0 0"/>
+  </joint>
+</robot>

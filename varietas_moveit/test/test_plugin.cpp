@@ -1,9 +1,13 @@
 // The plugin as MoveIt uses it: loaded by name, initialised for a group, and
-// asked for poses that the arm's own forward kinematics produced.
+// asked for poses that the arm's own forward kinematics produced. Every test
+// runs on two arms: the industrial one, which the plugin splits at its wrist
+// centre, and one of the Universal Robots shape, which has no wrist centre and
+// is solved by elimination.
 
 #include <cmath>
 #include <memory>
 #include <random>
+#include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -17,16 +21,28 @@
 
 namespace {
 
-class Plugin : public ::testing::Test {
+struct arm {
+  std::string name;
+  std::string tip;
+  // What a returned configuration is allowed to miss its pose by. The wrist
+  // route is closed form after the arm; elimination stops Newton's steps
+  // within 1e-8 of the arm's reach, which near a singular configuration it
+  // can take all of.
+  double tolerance;
+};
+
+class Plugin : public ::testing::TestWithParam<arm> {
  protected:
   void SetUp() override {
-    model_ = industrial_robot_model();
-    ASSERT_TRUE(model_) << "the industrial arm's URDF or SRDF did not load";
+    tip_ = GetParam().tip;
+    tolerance_ = GetParam().tolerance;
+    model_ = robot_model(GetParam().name, tip_);
+    ASSERT_TRUE(model_) << GetParam().name << ": the URDF or SRDF did not load";
     node_ = std::make_shared<rclcpp::Node>("test_varietas_plugin");
     loader_ = std::make_unique<pluginlib::ClassLoader<kinematics::KinematicsBase>>(
         "moveit_core", "kinematics::KinematicsBase");
     solver_ = loader_->createSharedInstance("varietas_moveit/VarietasKinematicsPlugin");
-    ASSERT_TRUE(solver_->initialize(node_, *model_, "manipulator", "base_link", {"flange"}, 0.1));
+    ASSERT_TRUE(solver_->initialize(node_, *model_, "manipulator", "base_link", {tip_}, 0.1));
     group_ = model_->getJointModelGroup("manipulator");
   }
 
@@ -42,7 +58,7 @@ class Plugin : public ::testing::Test {
 
   geometry_msgs::msg::Pose pose_of(const std::vector<double>& q) const {
     std::vector<geometry_msgs::msg::Pose> poses;
-    EXPECT_TRUE(solver_->getPositionFK({"flange"}, q, poses));
+    EXPECT_TRUE(solver_->getPositionFK({tip_}, q, poses));
     return poses.front();
   }
 
@@ -66,6 +82,8 @@ class Plugin : public ::testing::Test {
     return true;
   }
 
+  std::string tip_;
+  double tolerance_ = 1e-9;
   moveit::core::RobotModelPtr model_;
   rclcpp::Node::SharedPtr node_;
   std::unique_ptr<pluginlib::ClassLoader<kinematics::KinematicsBase>> loader_;
@@ -73,7 +91,7 @@ class Plugin : public ::testing::Test {
   const moveit::core::JointModelGroup* group_ = nullptr;
 };
 
-TEST_F(Plugin, EveryReachablePoseIsSolvedFromAnySeed) {
+TEST_P(Plugin, EveryReachablePoseIsSolvedFromAnySeed) {
   std::mt19937 rng(42u);
   int solved = 0;
   double worst = 0.0;
@@ -90,10 +108,10 @@ TEST_F(Plugin, EveryReachablePoseIsSolvedFromAnySeed) {
     }
   }
   EXPECT_EQ(solved, trials) << "a pose struck by a configuration inside the ranges went unsolved";
-  EXPECT_LT(worst, 1e-9);
+  EXPECT_LT(worst, tolerance_);
 }
 
-TEST_F(Plugin, AllConfigurationsAreReturnedAndTheOriginalIsAmongThem) {
+TEST_P(Plugin, AllConfigurationsAreReturnedAndTheOriginalIsAmongThem) {
   std::mt19937 rng(7u);
   for (int trial = 0; trial < 500; ++trial) {
     const auto original = random_configuration(rng);
@@ -106,7 +124,7 @@ TEST_F(Plugin, AllConfigurationsAreReturnedAndTheOriginalIsAmongThem) {
     ASSERT_LE(solutions.size(), 8u);
     bool found = false;
     for (const auto& s : solutions) {
-      EXPECT_LT(pose_error(pose_of(s), pose), 1e-9);
+      EXPECT_LT(pose_error(pose_of(s), pose), tolerance_);
       EXPECT_TRUE(within_limits(s));
       double d = 0.0;
       for (std::size_t i = 0; i < s.size(); ++i) {
@@ -120,7 +138,7 @@ TEST_F(Plugin, AllConfigurationsAreReturnedAndTheOriginalIsAmongThem) {
 
 // The seed decides which configuration comes first, not whether one is found:
 // seeded at the configuration a pose came from, that configuration is returned.
-TEST_F(Plugin, TheConfigurationNearestTheSeedComesFirst) {
+TEST_P(Plugin, TheConfigurationNearestTheSeedComesFirst) {
   std::mt19937 rng(3u);
   for (int trial = 0; trial < 500; ++trial) {
     const auto original = random_configuration(rng);
@@ -135,7 +153,7 @@ TEST_F(Plugin, TheConfigurationNearestTheSeedComesFirst) {
 
 // A callback that rejects a configuration, as a collision check does, sends
 // the search on to the next one rather than ending it.
-TEST_F(Plugin, ARejectedConfigurationGivesWayToTheNext) {
+TEST_P(Plugin, ARejectedConfigurationGivesWayToTheNext) {
   std::mt19937 rng(9u);
   const auto original = random_configuration(rng);
   const auto pose = pose_of(original);
@@ -157,7 +175,7 @@ TEST_F(Plugin, ARejectedConfigurationGivesWayToTheNext) {
   EXPECT_GT(d, 1e-6) << "the rejected configuration was returned";
 }
 
-TEST_F(Plugin, AnUnreachablePoseIsReportedAtOnce) {
+TEST_P(Plugin, AnUnreachablePoseIsReportedAtOnce) {
   geometry_msgs::msg::Pose far;
   far.position.x = 5.0;
   far.orientation.w = 1.0;
@@ -165,6 +183,55 @@ TEST_F(Plugin, AnUnreachablePoseIsReportedAtOnce) {
   moveit_msgs::msg::MoveItErrorCodes code;
   EXPECT_FALSE(solver_->getPositionIK(far, std::vector<double>(6, 0.0), solution, code));
   EXPECT_EQ(code.val, moveit_msgs::msg::MoveItErrorCodes::NO_IK_SOLUTION);
+}
+
+INSTANTIATE_TEST_SUITE_P(Arms, Plugin,
+                         ::testing::Values(arm{"industrial_6r", "flange", 1e-9},
+                                           arm{"ur_style_6r", "tool0", 2e-8}),
+                         [](const ::testing::TestParamInfo<arm>& info) {
+                           return info.param.name;
+                         });
+
+// The route each arm takes.
+TEST(PluginRoutes, AnArmWithAWristCentreIsSplitAndOneWithoutIsEliminated) {
+  auto node = std::make_shared<rclcpp::Node>("test_varietas_routes");
+  for (const bool ur : {false, true}) {
+    const auto model = ur ? ur_style_robot_model() : industrial_robot_model();
+    ASSERT_TRUE(model);
+    varietas_moveit::VarietasKinematicsPlugin plugin;
+    ASSERT_TRUE(plugin.initialize(node, *model, "manipulator", "base_link",
+                                  {ur ? "tool0" : "flange"}, 0.1));
+    EXPECT_EQ(plugin.eliminated(), ur);
+  }
+}
+
+// The corner of the reachable poses where an arm of the Universal Robots
+// shape has its elbow straight and its wrist singular at once, which
+// elimination does not reach: seeded at the configuration, it is returned.
+TEST(PluginRoutes, TheElbowStraightAndTheWristSingularAreReachedFromANearSeed) {
+  auto node = std::make_shared<rclcpp::Node>("test_varietas_corner");
+  const auto model = ur_style_robot_model();
+  ASSERT_TRUE(model);
+  varietas_moveit::VarietasKinematicsPlugin plugin;
+  ASSERT_TRUE(plugin.initialize(node, *model, "manipulator", "base_link", {"tool0"}, 0.1));
+  const double h = 1.5707963267948966;
+  const std::vector<std::vector<double>> corners = {
+      {-h, h, 0.0, 0.0, 0.0, 2 * h}, {-h, -h, 0.0, 0.0, 2 * h, 0.0}, {0.0, -h, 0.0, 0.0, 0.0, h}};
+  for (const auto& q : corners) {
+    std::vector<geometry_msgs::msg::Pose> poses;
+    ASSERT_TRUE(plugin.getPositionFK({"tool0"}, q, poses));
+    std::vector<double> seed = q;
+    for (double& v : seed) {
+      v += 0.01;
+    }
+    const auto solutions = plugin.solve_all(poses.front(), seed);
+    ASSERT_FALSE(solutions.empty());
+    std::vector<geometry_msgs::msg::Pose> reached;
+    ASSERT_TRUE(plugin.getPositionFK({"tool0"}, solutions.front(), reached));
+    EXPECT_NEAR(reached.front().position.x, poses.front().position.x, 2e-8);
+    EXPECT_NEAR(reached.front().position.y, poses.front().position.y, 2e-8);
+    EXPECT_NEAR(reached.front().position.z, poses.front().position.z, 2e-8);
+  }
 }
 
 }  // namespace

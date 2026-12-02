@@ -49,8 +49,8 @@ bool VarietasKinematicsPlugin::initialize(const rclcpp::Node::SharedPtr& node,
   }
   const auto& active = group_->getActiveJointModels();
   if (active.size() != 6) {
-    RCLCPP_ERROR(kLogger, "group '%s' has %zu active joints; this plugin solves six-joint arms "
-                         "whose last three axes meet",
+    RCLCPP_ERROR(kLogger, "group '%s' has %zu active joints; this plugin solves arms of six "
+                         "revolute joints",
                  group_name.c_str(), active.size());
     return false;
   }
@@ -75,7 +75,7 @@ bool VarietasKinematicsPlugin::initialize(const rclcpp::Node::SharedPtr& node,
 
   const auto start = std::chrono::steady_clock::now();
   std::string why;
-  solver_ = varietas::ik::build_wrist_solver(exact, &why);
+  solver_ = varietas::ik::six_joint_solver::build(exact, &why);
   if (!solver_) {
     RCLCPP_ERROR(kLogger, "group '%s' was refused: %s", group_name.c_str(), why.c_str());
     return false;
@@ -113,10 +113,9 @@ bool VarietasKinematicsPlugin::initialize(const rclcpp::Node::SharedPtr& node,
 
   joint_names_ = group_names;
   link_names_ = {tip};
-  RCLCPP_INFO(kLogger,
-              "group '%s': split at the wrist, arm %s in %.3f s; up to %zu configurations a pose",
-              group_name.c_str(), solver_->arm().is_decoupled() ? "decoupled" : "reconstructed",
-              seconds, solver_->max_configurations());
+  RCLCPP_INFO(kLogger, "group '%s': %s, in %.3f s; up to %zu configurations a pose",
+              group_name.c_str(), solver_->description().c_str(), seconds,
+              solver_->max_configurations());
   return true;
 }
 
@@ -139,7 +138,17 @@ std::vector<std::vector<double>> VarietasKinematicsPlugin::solve_all(
 
   const std::size_t capacity = solver_->max_configurations();
   std::vector<double> raw(capacity * 6);
-  const int found = solver_->solve(position, rotation, raw.data(), static_cast<int>(capacity));
+  int found = solver_->solve(position, rotation, raw.data(), static_cast<int>(capacity));
+  if (found <= 0 && seed.size() == joint_names_.size()) {
+    // Nothing at a pose that may yet be reachable: the corner where the elbow
+    // is straight and the wrist singular at once. Newton's steps from the
+    // seed, which find a configuration when the seed is near one.
+    double from[6];
+    for (std::size_t c = 0; c < 6; ++c) {
+      from[c] = seed[group_index_[c]];
+    }
+    found = solver_->refine_from(from, position, rotation, raw.data()) ? 1 : 0;
+  }
   for (int k = 0; k < found; ++k) {
     std::vector<double> configuration(6, 0.0);
     bool reachable = true;

@@ -8,26 +8,31 @@
 #include <moveit/kinematics_base/kinematics_base.h>
 #include <moveit/robot_model/joint_model_group.h>
 
-#include "varietas/ik/runtime.hpp"
+#include "varietas/ik/six_joint_solver.hpp"
 
 namespace varietas_moveit {
 
-// A MoveIt kinematics plugin for six-joint arms whose last three axes meet.
+// A MoveIt kinematics plugin for arms of six revolute joints.
 //
 // Everything expensive happens in initialize(), once, when MoveIt loads the
 // plugin for a group: the group's chain is read from the URDF MoveIt already
-// holds and recovered exactly, split at its wrist centre, and the arm that
-// places the centre is solved, by the decoupling in milliseconds where the
-// base sweeps a plane and by reconstruction in seconds where it does not. A
-// query is then the solver evaluated at the pose: every configuration that
-// reaches it, fitted by whole turns into the joint ranges MoveIt knows, which
-// may come from joint_limits.yaml rather than the URDF, ordered by distance
-// from the seed.
+// holds and recovered exactly, and solved by the best route it admits
+// (varietas/ik/six_joint_solver.hpp). An arm whose last three axes meet is
+// split at its wrist centre, and the arm that places the centre solved, by the
+// decoupling in milliseconds or by reconstruction in seconds. Any other arm,
+// an arm of the Universal Robots shape or one of no special shape, is solved
+// by elimination, a second or two to judge the cuts of its loop. A query is
+// then the solver evaluated at the pose: every configuration that reaches it,
+// fitted by whole turns into the joint ranges MoveIt knows, which may come
+// from joint_limits.yaml rather than the URDF, ordered by distance from the
+// seed.
 //
 // So a query never searches and never depends on its seed for whether it
-// succeeds, only for which answer comes first. A pose with no configuration
-// inside the ranges is reported as having none, at once, rather than after a
-// timeout.
+// succeeds, only for which answer comes first, with one exception: at the
+// corner of the reachable poses where the elbow is straight and the wrist
+// singular at once, where elimination finds nothing, Newton's steps from the
+// seed are tried. A pose with no configuration inside the ranges is reported
+// as having none, at once, rather than after a timeout.
 class VarietasKinematicsPlugin : public kinematics::KinematicsBase {
  public:
   bool initialize(const rclcpp::Node::SharedPtr& node, const moveit::core::RobotModel& robot_model,
@@ -87,8 +92,14 @@ class VarietasKinematicsPlugin : public kinematics::KinematicsBase {
   std::vector<std::vector<double>> solve_all(const geometry_msgs::msg::Pose& pose,
                                              const std::vector<double>& seed) const;
 
-  // Whether the arm decoupled, for logs and tests.
-  bool decoupled() const { return solver_ && solver_->arm().is_decoupled(); }
+  // Whether the arm was split at its wrist and its positioning arm decoupled,
+  // and which route it was solved by, for logs and tests.
+  bool decoupled() const {
+    return solver_ && solver_->wrist() && solver_->wrist()->arm().is_decoupled();
+  }
+  bool eliminated() const {
+    return solver_ && solver_->kind() == varietas::ik::six_joint_solver::route::elimination;
+  }
 
  private:
   bool search(const geometry_msgs::msg::Pose& ik_pose, const std::vector<double>& ik_seed_state,
@@ -97,7 +108,7 @@ class VarietasKinematicsPlugin : public kinematics::KinematicsBase {
               moveit_msgs::msg::MoveItErrorCodes& error_code) const;
 
   const moveit::core::JointModelGroup* group_ = nullptr;
-  std::optional<varietas::ik::runtime_wrist_solver> solver_;
+  std::optional<varietas::ik::six_joint_solver> solver_;
   varietas::ik::joint_limits limits_;  // in chain order
   // group_index_[k] is the position in the group's joint vector of the chain's
   // k-th joint.

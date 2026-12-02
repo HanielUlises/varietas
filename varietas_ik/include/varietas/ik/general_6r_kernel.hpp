@@ -339,10 +339,10 @@ struct options {
   // how far off, in radians and in reaches.
   bool perturb = true;
   double perturbation = 1e-4;
-  // Newton's steps allowed in carrying a configuration back from the nearby
-  // pose. Near a singular pose a configuration there can be the square root
-  // of the nudge away, and the steps only halve the error.
-  int singular_steps = 40;
+  // Damped steps allowed in carrying a configuration back from a nearby pose,
+  // or from a caller's seed. Near a singular pose a configuration there can be
+  // the square root of the nudge away, and the steps converge only linearly.
+  int singular_steps = 100;
 };
 
 // What a query did, for tests and for logs.
@@ -409,6 +409,49 @@ inline bool refine(const data& d, const motion& target, const options& opt, doub
     std::copy(trial, trial + 6, q);
     err = trial_err;
     jac = trial_jac;
+  }
+  return err.head<3>().norm() <= tol_p && err.tail<3>().norm() <= opt.orientation_tolerance;
+}
+
+// Levenberg and Marquardt's steps, for where Newton's do not serve: from a
+// configuration far from the pose, or at a pose where the Jacobian loses rank
+// and the minimum-norm step stalls, as it does at the corner where the elbow
+// is straight and the wrist singular at once. The damping falls after a step
+// that helps and rises after one that does not, so near a regular
+// configuration the steps are Newton's. True if q ends within the tolerances.
+inline bool refine_damped(const data& d, const motion& target, const options& opt, double tol_p,
+                          double* q, int steps) {
+  Eigen::Matrix<double, 6, 6> jac;
+  Eigen::Matrix<double, 6, 1> err = pose_error(forward(d, q, &jac), target);
+  double damping = 1e-6;
+  for (int step = 0; step < steps; ++step) {
+    if (err.head<3>().norm() <= 1e-3 * tol_p &&
+        err.tail<3>().norm() <= 1e-3 * opt.orientation_tolerance) {
+      break;
+    }
+    Eigen::Matrix<double, 6, 6> normal = jac.transpose() * jac;
+    normal.diagonal().array() += damping;
+    const Eigen::Matrix<double, 6, 1> dq = normal.ldlt().solve(jac.transpose() * err);
+    if (!dq.allFinite()) {
+      break;
+    }
+    double trial[6];
+    for (int i = 0; i < 6; ++i) {
+      trial[i] = q[i] + dq[i];
+    }
+    Eigen::Matrix<double, 6, 6> trial_jac;
+    const Eigen::Matrix<double, 6, 1> trial_err = pose_error(forward(d, trial, &trial_jac), target);
+    if (trial_err.norm() < err.norm()) {
+      std::copy(trial, trial + 6, q);
+      err = trial_err;
+      jac = trial_jac;
+      damping = std::max(0.3 * damping, 1e-15);
+    } else {
+      damping *= 10.0;
+      if (damping > 1e10) {
+        break;
+      }
+    }
   }
   return err.head<3>().norm() <= tol_p && err.tail<3>().norm() <= opt.orientation_tolerance;
 }
@@ -662,6 +705,30 @@ inline bool solve_cut(const data& d, const cut& c, const motion& target, const o
   return well_conditioned && clean;
 }
 
+// Damped steps from a configuration of the caller's, for the poses the
+// elimination returns nothing at: the corner of the reachable poses where an
+// arm of the Universal Robots shape has its elbow straight and its wrist
+// singular at once, which every nudge leaves. It finds a configuration only
+// when `seed` is near one, as a planner's current state often is. Writes the
+// configuration, angles in (-pi, pi], to `out` and returns whether it reaches
+// the pose.
+inline bool refine_from(const data& d, const double* position, const double* rotation,
+                        const double* seed, double* out, const options& opt = {}) {
+  matrix3 target_r;
+  target_r << rotation[0], rotation[1], rotation[2], rotation[3], rotation[4], rotation[5],
+      rotation[6], rotation[7], rotation[8];
+  const motion target{target_r, vector3(position[0], position[1], position[2])};
+  double q[6];
+  std::copy(seed, seed + 6, q);
+  if (!refine_damped(d, target, opt, opt.position_tolerance * reach(d), q, opt.singular_steps)) {
+    return false;
+  }
+  for (int i = 0; i < 6; ++i) {
+    out[i] = wrap(q[i]);
+  }
+  return true;
+}
+
 // Writes up to `capacity` configurations, six joint angles each in
 // (-pi, pi], for the tool at `position` with orientation `rotation`, a
 // row-major rotation matrix. Returns how many were written. `unrefined`, if
@@ -733,7 +800,7 @@ inline int solve(const data& d, const double* position, const double* rotation, 
     for (int k = 0; k < found_count && written < capacity; ++k) {
       double q[6];
       std::copy(found.begin() + 6 * k, found.begin() + 6 * k + 6, q);
-      if (refine(d, target, opt, tol_p, q, opt.singular_steps)) {
+      if (refine_damped(d, target, opt, tol_p, q, opt.singular_steps)) {
         append_new(q, out, written);
       }
     }
@@ -750,7 +817,7 @@ inline int solve(const data& d, const double* position, const double* rotation, 
     for (int k = 0; k < kept.count && written < capacity; ++k) {
       double q[6];
       std::copy(kept.q.begin() + 6 * k, kept.q.begin() + 6 * k + 6, q);
-      if (refine(d, target, opt, tol_p, q, opt.singular_steps)) {
+      if (refine_damped(d, target, opt, tol_p, q, opt.singular_steps)) {
         append_new(q, out, written);
       }
     }

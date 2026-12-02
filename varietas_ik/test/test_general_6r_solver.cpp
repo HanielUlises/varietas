@@ -10,8 +10,9 @@
 // are sent to, every joint at a multiple of a right angle, where several
 // configurations share an angle and the elimination alone cannot tell them
 // apart, it still returns the pose's own configuration wherever the pose is
-// not singular; and where it is, what it returns reaches the pose. A pose out
-// of reach returns nothing, without the fallback that a singular pose takes.
+// not singular; and where it is, it returns points of the curve of
+// configurations there, every one reaching the pose. A pose out of reach
+// returns nothing, without the fallback that a singular pose takes.
 
 #include <algorithm>
 #include <array>
@@ -243,16 +244,21 @@ TEST(GeneralSixRSolver, FindsTheOwnConfigurationOfASymmetricPoseThatIsNotSingula
 }
 
 // At a singular pose the configurations form a curve, and what is returned
-// are points of it. On the industrial arm, whose singular poses here are its
-// wrist's, something is always returned.
+// are points of it, always something. On the industrial arm the singular poses
+// here are its wrist's; on the arm of the Universal Robots shape they include
+// the elbow straight with the wrist singular at once, a corner of the
+// reachable poses that most nudges leave, where only the damped steps from
+// the roots rejected at the pose itself reach the curve.
 TEST(GeneralSixRSolver, ReturnsPointsThatReachASingularPose) {
-  const built b = build(varietas_test::industrial_six());
-  std::mt19937 random(11);
-  const outcome o =
-      run(b.solver, b.arm, 1000, [&] { return right_angles(random); }, false, true);
-  EXPECT_GT(o.poses, 100);
-  EXPECT_EQ(o.none, 0);
-  EXPECT_LT(o.worst, within);
+  for (const auto& robot : {varietas_test::industrial_six(), varietas_test::ur_style_six()}) {
+    const built b = build(robot);
+    std::mt19937 random(11);
+    const outcome o =
+        run(b.solver, b.arm, 1000, [&] { return right_angles(random); }, false, true);
+    EXPECT_GT(o.poses, 100) << robot.name();
+    EXPECT_EQ(o.none, 0) << robot.name();
+    EXPECT_LT(o.worst, within) << robot.name();
+  }
 }
 
 TEST(GeneralSixRSolver, ReturnsNothingForAPoseOutOfReach) {

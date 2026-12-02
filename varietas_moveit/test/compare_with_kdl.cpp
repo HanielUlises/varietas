@@ -1,4 +1,6 @@
-// varietas beside MoveIt's default kinematics solver, on the industrial arm.
+// varietas beside MoveIt's default kinematics solver, on two arms: the
+// industrial one, which varietas splits at its wrist centre, and one of the
+// Universal Robots shape, which it solves by elimination.
 //
 // Both plugins are loaded by name and initialised for the same group, and
 // asked for the same poses from the same seeds. A pose is made by sending a
@@ -13,6 +15,7 @@
 #include <cstdio>
 #include <memory>
 #include <random>
+#include <string>
 #include <vector>
 
 #include <moveit/kinematics_base/kinematics_base.h>
@@ -40,24 +43,20 @@ double percentile(std::vector<double> v, double p) {
   return v.empty() ? 0.0 : v[static_cast<std::size_t>(p * (v.size() - 1))];
 }
 
-}  // namespace
-
-int main(int argc, char** argv) {
-  rclcpp::init(argc, argv);
-  auto model = industrial_robot_model();
+int compare(const std::string& name, const std::string& tip) {
+  auto model = robot_model(name, tip);
   auto node = std::make_shared<rclcpp::Node>("compare_with_kdl");
   pluginlib::ClassLoader<kinematics::KinematicsBase> loader("moveit_core",
                                                            "kinematics::KinematicsBase");
   auto varietas = loader.createSharedInstance("varietas_moveit/VarietasKinematicsPlugin");
   auto kdl = loader.createSharedInstance("kdl_kinematics_plugin/KDLKinematicsPlugin");
-  if (!varietas->initialize(node, *model, "manipulator", "base_link", {"flange"}, 0.1) ||
-      !kdl->initialize(node, *model, "manipulator", "base_link", {"flange"}, 0.1)) {
-    std::fprintf(stderr, "a plugin did not initialise\n");
+  if (!model || !varietas->initialize(node, *model, "manipulator", "base_link", {tip}, 0.1) ||
+      !kdl->initialize(node, *model, "manipulator", "base_link", {tip}, 0.1)) {
+    std::fprintf(stderr, "%s: a plugin did not initialise\n", name.c_str());
     return 1;
   }
   const auto* group = model->getJointModelGroup("manipulator");
 
-  std::mt19937 rng(20260930u);
   random_numbers::RandomNumberGenerator generator(1234u);
   moveit::core::RobotState state(model);
   const int trials = 2000;
@@ -68,7 +67,7 @@ int main(int argc, char** argv) {
     std::vector<double> target_q;
     state.copyJointGroupPositions(group, target_q);
     std::vector<geometry_msgs::msg::Pose> poses;
-    varietas->getPositionFK({"flange"}, target_q, poses);
+    varietas->getPositionFK({tip}, target_q, poses);
     state.setToRandomPositions(group, generator);
     std::vector<double> seed;
     state.copyJointGroupPositions(group, seed);
@@ -85,7 +84,7 @@ int main(int argc, char** argv) {
       if (ok) {
         ++out.solved;
         std::vector<geometry_msgs::msg::Pose> reached;
-        varietas->getPositionFK({"flange"}, solution, reached);
+        varietas->getPositionFK({tip}, solution, reached);
         const auto& a = reached.front().position;
         const auto& b = poses.front().position;
         out.worst = std::max(out.worst, std::sqrt(std::pow(a.x - b.x, 2) + std::pow(a.y - b.y, 2) +
@@ -93,8 +92,8 @@ int main(int argc, char** argv) {
       }
     }
   }
-  std::printf("%d reachable poses, random seeds, timeout %.0f ms for KDL\n\n", trials,
-              timeout * 1000.0);
+  std::printf("%s: %d reachable poses, random seeds, timeout %.0f ms for KDL\n\n", name.c_str(),
+              trials, timeout * 1000.0);
   std::printf("%-10s %10s %14s %14s %16s\n", "", "solved", "median", "99th centile",
               "worst position");
   for (int which = 0; which < 2; ++which) {
@@ -103,6 +102,15 @@ int main(int argc, char** argv) {
                 100.0 * t.solved / trials, median(t.microseconds), percentile(t.microseconds, 0.99),
                 t.worst);
   }
-  rclcpp::shutdown();
+  std::printf("\n");
   return 0;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  rclcpp::init(argc, argv);
+  const int failed = compare("industrial_6r", "flange") + compare("ur_style_6r", "tool0");
+  rclcpp::shutdown();
+  return failed;
 }
