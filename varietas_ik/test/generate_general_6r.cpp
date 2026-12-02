@@ -79,15 +79,17 @@ bool write_typed(const char* path) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 5) {
-    std::fprintf(stderr, "usage: %s <general header> <ur header> <iiwa header> <five header>\n",
+  if (argc != 6) {
+    std::fprintf(stderr,
+                 "usage: %s <general header> <ur header> <iiwa header> <five header> <panda header>\n",
                  argv[0]);
     return 2;
   }
   return write(varietas_test::general_six(), "general_ik", argv[1]) &&
                  write(varietas_test::ur_style_six_limited(), "ur_ik", argv[2]) &&
                  write_held(varietas_test::iiwa_shaped_seven(), 2, "iiwa_ik", argv[3]) &&
-                 write_typed(argv[4])
+                 write_typed(argv[4]) &&
+                 write_held(varietas_test::panda(), 6, "panda_ik", argv[5])
              ? 0
              : 1;
 }

@@ -1050,8 +1050,10 @@ struct held_arm {
   data base;
   std::array<bool, max_cuts> varies{};
   // Whether the six that are not held have their first two axes and their
-  // last three meeting at every held value, for solve_pieper.
+  // last three meeting at every held value, for solve_pieper; or, if
+  // `pieper_reversed`, taken from the tool.
   bool pieper = false;
+  bool pieper_reversed = false;
 };
 
 inline bool is_held(const held_arm& h, int joint) {
@@ -1110,7 +1112,7 @@ inline data hold(const held_arm& h, const double* free_values, bool cuts = true)
 }
 
 inline int solve_pieper(const data& d, const double* position, const double* rotation,
-                        double* out, int capacity);
+                        double* out, int capacity, bool reversed);
 
 // Every configuration of the whole arm, h.joints angles each, with the held
 // joints at `free_values`, into `out`, at most `capacity`.
@@ -1119,7 +1121,8 @@ inline int solve_held(const held_arm& h, const double* free_values, const double
                       report* rep = nullptr) {
   const data d = hold(h, free_values, !h.pieper);
   std::array<double, 6 * 32> six{};
-  const int found = h.pieper ? solve_pieper(d, position, rotation, six.data(), 8)
+  const int found = h.pieper ? solve_pieper(d, position, rotation, six.data(), 8,
+                                            h.pieper_reversed)
                              : solve(d, position, rotation, six.data(), 32, opt, nullptr, rep);
   int written = 0;
   for (int k = 0; k < found && written < capacity; ++k, ++written) {
@@ -1459,9 +1462,45 @@ struct ik_target {
 // The first two then carry that point to W about S, their second, two more;
 // and the wrist is a rotation about three meeting axes, their second again
 // and a last turn. Eight at most, each taken to the pose by Newton's steps and
-// checked, as the elimination's are.
+// checked, as the elimination's are. With `reversed`, the arm taken from its
+// tool is of that shape: it reaches the inverse pose at the same angles in the
+// reverse order, which is how it is solved.
 inline int solve_pieper(const data& d, const double* position, const double* rotation,
-                        double* out, int capacity) {
+                        double* out, int capacity, bool reversed) {
+  if (reversed) {
+    const loop l = loop_of(d, true);
+    data r = d;
+    for (int i = 0; i < 6; ++i) {
+      for (int a = 0; a < 3; ++a) {
+        for (int b = 0; b < 3; ++b) {
+          r.rotation[i][3 * a + b] = l.origin[i].r(a, b);
+        }
+        r.translation[i][a] = l.origin[i].t[a];
+        r.axis[i][a] = l.axis[i][a];
+      }
+      r.prismatic[i] = l.prismatic[i];
+    }
+    for (int a = 0; a < 3; ++a) {
+      for (int b = 0; b < 3; ++b) {
+        r.tool_rotation[3 * a + b] = l.tool.r(a, b);
+      }
+      r.tool_translation[a] = l.tool.t[a];
+    }
+    double p[3], m[9];
+    for (int a = 0; a < 3; ++a) {
+      for (int b = 0; b < 3; ++b) {
+        m[3 * a + b] = rotation[3 * b + a];
+      }
+    }
+    for (int a = 0; a < 3; ++a) {
+      p[a] = -(m[3 * a] * position[0] + m[3 * a + 1] * position[1] + m[3 * a + 2] * position[2]);
+    }
+    const int n = solve_pieper(r, p, m, out, capacity, false);
+    for (int k = 0; k < n; ++k) {
+      std::reverse(out + 6 * k, out + 6 * k + 6);
+    }
+    return n;
+  }
   std::array<vector3, 6> w, p;
   motion f;
   for (int i = 0; i < 6; ++i) {

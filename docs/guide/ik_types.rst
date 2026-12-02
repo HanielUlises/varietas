@@ -152,12 +152,11 @@ that would settle the speeds, and it has not been run.
        plugin
    * - Output
      - a C++ file
-     - a header that needs only Eigen, identical to the solver in process
-       but for held joints at the ends, which it solves by elimination
+     - a header that needs only Eigen, identical to the solver in process,
+       but for some held joints at the ends, which it solves by elimination
 
 Times per pose, measured here: about 10 µs for a spherical wrist and 15 µs for
 the Universal Robots shape in closed form, about 0.1 ms by elimination for an
-arm of no special shape, about 20 µs for the Franka Panda with its last joint
-held, split at its shoulder, and 12 µs for an arm of the iiwa's shape with its
-upper arm held. Through MoveIt, the iiwa takes 17 µs at the median. IKFast's closed forms, where
+arm of no special shape, and about 12 µs for the Franka Panda with its last
+joint held and for an arm of the iiwa's shape with any joint held. Through MoveIt, the iiwa takes 17 µs at the median. IKFast's closed forms, where
 it finds one, are reported to take microseconds.

@@ -28,9 +28,12 @@ Unreleased
   subproblem, the direction the first two, and the wrist is a rotation. A
   ``held_arm`` whose six have that shape at two random held values, checked
   exactly, is solved by it, ``held_arm::pieper``, and emitted headers carry
-  it. The iiwa with its upper arm held, the default free joint, takes 12 µs a
-  pose rather than about 100, and through MoveIt 17 µs at the median rather
-  than 290.
+  it. Taken from the tool, ``held_arm::pieper_reversed``, it serves the Panda
+  with its last joint held and the iiwa with its last. The iiwa with its upper
+  arm held, the default free joint, takes 12 µs a pose rather than about 100,
+  and through MoveIt 17 µs at the median rather than 290; the Panda with its
+  last joint held takes 12 µs, and a generated header for it is tested
+  against the solver in process.
 * The wrist route's configurations are taken through Newton's steps, as the
   other routes' are: one in 5000 on the Panda was a micrometre off. About
   4 µs a pose.

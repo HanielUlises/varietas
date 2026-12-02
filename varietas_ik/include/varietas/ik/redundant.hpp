@@ -79,6 +79,15 @@ chain<Coeff> hold(const chain<Coeff>& folded, const std::vector<std::size_t>& fr
   return out;
 }
 
+inline bool all_revolute(const chain<rational>& six) {
+  for (const auto& j : six.joints()) {
+    if (j.type != joint_type::revolute) {
+      return false;
+    }
+  }
+  return true;
+}
+
 // Whether the six-joint arm has its first two axes meeting, its last three
 // meeting, and its third through neither point, all revolute: the shape
 // six_r_kernel::solve_pieper solves. Exact.
@@ -206,16 +215,32 @@ class redundant_solver {
       h.varies[k] = there != solver->formulation().lhs[solver->cuts()[k]];
     }
 
+    // The closed form for a shoulder pair and a wrist, either way round,
+    // which emitted headers carry too. The six's shape may change with the
+    // held values, so it is taken only where it holds at two random values,
+    // as it then does at all but finitely many.
+    const auto shaped = [](const chain<rational>& six) {
+      return redundant_detail::pieper_shape(six.fold_fixed_joints());
+    };
+    const auto turned = [](const chain<rational>& six) {
+      return parallel_detail::reversed(six.fold_fixed_joints());
+    };
+    h.pieper = shaped(held) && shaped(other);
+    if (!h.pieper && redundant_detail::all_revolute(held) && shaped(turned(held)) &&
+        shaped(turned(other))) {
+      h.pieper = true;
+      h.pieper_reversed = true;
+    }
+    if (h.pieper) {
+      return s;
+    }
+    // Held at the ends only, the six between keep their shape, and take a
+    // wrist, a shoulder or three parallel axes where they admit one.
     std::size_t first = 0;
     if (auto six = between(folded, free_joints, &first)) {
       s.first_ = static_cast<int>(first);
       s.six_.emplace(std::move(*six));
-      return s;
     }
-    // Held between: the six's shape changes with the held values, so a closed
-    // form is taken only where it holds at two random values, as it then does
-    // at all but finitely many.
-    h.pieper = redundant_detail::pieper_shape(held) && redundant_detail::pieper_shape(other);
     return s;
   }
 
@@ -273,7 +298,8 @@ class redundant_solver {
   // How the six joints that are not held are solved, for logs.
   std::string description() const {
     return six_     ? "held joints at the ends, the six between " + six_->description()
-           : held_.pieper ? std::string("closed form for a shoulder pair and a wrist, joints held")
+           : held_.pieper ? std::string("closed form for a shoulder pair and a wrist") +
+                                (held_.pieper_reversed ? ", taken from the tool" : "")
                      : std::string("solved by elimination with the free joints held");
   }
 

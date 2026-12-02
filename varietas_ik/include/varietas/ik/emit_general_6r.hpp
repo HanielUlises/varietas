@@ -97,6 +97,9 @@ inline std::string held_statements(const six_r_kernel::held_arm& h, const std::s
   if (h.pieper) {
     out << "    " << name << ".pieper = true;\n";
   }
+  if (h.pieper_reversed) {
+    out << "    " << name << ".pieper_reversed = true;\n";
+  }
   out << data_statements(h.base, name + ".base");
   return out.str();
 }
