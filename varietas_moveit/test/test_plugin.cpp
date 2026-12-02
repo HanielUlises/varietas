@@ -194,7 +194,7 @@ INSTANTIATE_TEST_SUITE_P(Arms, Plugin,
                          });
 
 // The route each arm takes.
-TEST(PluginRoutes, AnArmWithAWristCentreIsSplitAndOneWithoutIsEliminated) {
+TEST(PluginRoutes, AnArmWithAWristCentreIsSplitAndOneWithParallelAxesIsInClosedForm) {
   auto node = std::make_shared<rclcpp::Node>("test_varietas_routes");
   for (const bool ur : {false, true}) {
     const auto model = ur ? ur_style_robot_model() : industrial_robot_model();
@@ -202,7 +202,10 @@ TEST(PluginRoutes, AnArmWithAWristCentreIsSplitAndOneWithoutIsEliminated) {
     varietas_moveit::VarietasKinematicsPlugin plugin;
     ASSERT_TRUE(plugin.initialize(node, *model, "manipulator", "base_link",
                                   {ur ? "tool0" : "flange"}, 0.1));
-    EXPECT_EQ(plugin.eliminated(), ur);
+    // An arm of the Universal Robots shape has three parallel axes and its
+    // last two meeting, and is solved in closed form.
+    EXPECT_EQ(plugin.parallel(), ur);
+    EXPECT_EQ(plugin.decoupled(), !ur);
   }
 }
 

@@ -32,8 +32,10 @@ The chain between the group's base and tip is recovered exactly from the URDF
 and solved by the best route it admits. An arm whose last three axes meet is
 split at its wrist centre (:doc:`spherical_wrist`), and the arm that places the
 centre is solved, by the decoupling where its base sweeps a plane and by
-reconstruction where it does not. Any other arm is solved by elimination
-(:doc:`general_6r`), which judges the cuts of its loop. On the arms in
+reconstruction where it does not. An arm whose second to fourth axes are
+parallel and whose last two meet, the Universal Robots shape, is solved in
+closed form (:doc:`general_6r`). Any other arm is solved by elimination, which
+judges the cuts of its loop. On the arms in
 ``varietas_urdf/test/data`` this takes about a second and a half for the
 industrial one and two thirds of a second for the one of the Universal Robots
 shape, and happens once. The log says which route was taken and why. The joint
@@ -116,33 +118,33 @@ Universal Robots shape, which it solves by elimination.
      - worst position
    * - industrial, varietas
      - 100.0%
-     - 13.8 µs
-     - 48.1 µs
+     - 10.9 µs
+     - 16.4 µs
      - :math:`1.5\times10^{-14}` m
    * - industrial, KDL
-     - 98.0%
-     - 1530 µs
-     - 51 134 µs
-     - :math:`1.0\times10^{-5}` m
+     - 98.3%
+     - 1265 µs
+     - 51 824 µs
+     - :math:`9.9\times10^{-6}` m
    * - Universal Robots shape, varietas
      - 100.0%
-     - 165 µs
-     - 252 µs
-     - :math:`1.0\times10^{-11}` m
+     - 17.0 µs
+     - 22.6 µs
+     - :math:`2.1\times10^{-14}` m
    * - Universal Robots shape, KDL
      - 99.5%
-     - 1091 µs
-     - 25 658 µs
+     - 852 µs
+     - 31 660 µs
      - :math:`1.0\times10^{-5}` m
    * - KUKA iiwa, varietas
      - 100.0%
-     - 330 µs
-     - 9150 µs
+     - 290 µs
+     - 7726 µs
      - :math:`8.9\times10^{-12}` m
    * - KUKA iiwa, KDL
-     - 99.7%
-     - 403 µs
-     - 17 727 µs
+     - 99.9%
+     - 337 µs
+     - 13 990 µs
      - :math:`9.9\times10^{-6}` m
 
 KDL iterates from the seed and stops at the first configuration it converges

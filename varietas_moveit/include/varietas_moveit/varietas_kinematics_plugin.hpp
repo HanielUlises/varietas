@@ -124,6 +124,10 @@ class VarietasKinematicsPlugin : public kinematics::KinematicsBase {
   bool eliminated() const {
     return solver_ && solver_->kind() == varietas::ik::six_joint_solver::route::elimination;
   }
+  // Whether it was solved in closed form for three parallel axes.
+  bool parallel() const {
+    return solver_ && solver_->kind() == varietas::ik::six_joint_solver::route::parallel;
+  }
 
  private:
   // With a timeout greater than zero, an arm with held joints is solved at

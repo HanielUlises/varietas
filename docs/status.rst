@@ -45,6 +45,8 @@ refuses, the last being the largest part, and deliberately.
      - complete
    * - Joint ranges in generated and runtime solvers
      - complete
+   * - Three parallel axes, the last two meeting, full pose
+     - complete, closed form, about 15 µs a pose
    * - Six joints of any shape by elimination, full pose
      - complete, every configuration, a tenth of a millisecond a pose
    * - Prismatic joints in the elimination

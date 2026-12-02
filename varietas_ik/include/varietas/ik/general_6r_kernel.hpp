@@ -1110,6 +1110,141 @@ inline int solve_held(const held_arm& h, const double* free_values, const double
   return written;
 }
 
+// --- Three parallel axes ------------------------------------------------
+//
+// An arm whose second, third and fourth axes are parallel and whose fifth and
+// sixth meet, the shape Universal Robots build, has a closed form, and this
+// is it, in the frames of its description. Let n be the direction of the
+// parallel axes in the frame after the first joint, and C the point where the
+// fifth and sixth axes meet. The parallel joints move nothing along n, so the
+// component of C along n is a constant: one equation in the cosine and sine of
+// the first joint, two solutions. The direction of the sixth axis along n is
+// fixed by the fifth joint alone: two more. The sixth joint carries one vector
+// to another about its axis, as in a spherical wrist. And the parallel joints
+// are a planar arm placing a known point: the third from a distance, two
+// solutions, the second and fourth after it. Eight at most, each taken to the
+// pose by Newton's steps and checked, as the elimination's are. The mirror of
+// the shape, joints three to five parallel and the first two meeting, is the
+// same arm taken from the tool, and is solved as that.
+struct parallel_arm {
+  data arm;              // the arm, or taken from the tool if `reversed`
+  bool reversed = false;
+  std::array<double, 3> n{};    // the parallel axes' direction, in the frame after joint 1
+  std::array<double, 3> c5{};   // C in the frame after the fifth joint's placement
+  std::array<double, 3> c6{};   // C in the frame after the sixth joint's placement
+  double kappa = 0.0;           // the component of C along n in the frame after joint 1
+  double sign4 = 1.0;           // n is sign4 times the fourth axis, seen after the fourth joint
+};
+
+inline int solve_parallel(const parallel_arm& pa, const double* position, const double* rotation,
+                          double* out, int capacity) {
+  const data& d = pa.arm;
+  matrix3 target_r;
+  target_r << rotation[0], rotation[1], rotation[2], rotation[3], rotation[4], rotation[5],
+      rotation[6], rotation[7], rotation[8];
+  motion target{target_r, vector3(position[0], position[1], position[2])};
+  if (pa.reversed) {
+    target = target.inverse();
+  }
+  std::array<motion, 6> o;
+  std::array<vector3, 6> a;
+  for (int i = 0; i < 6; ++i) {
+    o[i] = {to_matrix(d.rotation[i]), to_vector(d.translation[i])};
+    a[i] = to_vector(d.axis[i]);
+  }
+  const motion tool{to_matrix(d.tool_rotation), to_vector(d.tool_translation)};
+  const vector3 n = to_vector(pa.n), c5 = to_vector(pa.c5), c6 = to_vector(pa.c6);
+  const auto turn = [](const vector3& axis, double q) {
+    return rotation_about(axis, std::cos(q), std::sin(q));
+  };
+  // a cos q + b sin q = c, two solutions at most.
+  const auto trig = [](double a_, double b_, double c_, double* q) {
+    const double r = std::hypot(a_, b_);
+    if (r < 1e-14 || std::abs(c_) > r * (1.0 + 1e-12)) {
+      return 0;
+    }
+    const double base = std::atan2(b_, a_);
+    const double spread = std::acos(std::clamp(c_ / r, -1.0, 1.0));
+    q[0] = base + spread;
+    q[1] = base - spread;
+    return spread < 1e-12 ? 1 : 2;
+  };
+  // The angle about w carrying u to v.
+  const auto turn_between = [](const vector3& w, const vector3& u, const vector3& v) {
+    const vector3 f = u - w * w.dot(u), g = v - w * w.dot(v);
+    return std::atan2(w.dot(f.cross(g)), f.dot(g));
+  };
+  const auto angle_of = [](const matrix3& r, const vector3& axis) {
+    const vector3 vee(r(2, 1) - r(1, 2), r(0, 2) - r(2, 0), r(1, 0) - r(0, 1));
+    return std::atan2(0.5 * axis.dot(vee), 0.5 * (r.trace() - 1.0));
+  };
+
+  const motion to_six = target * tool.inverse();
+  const vector3 c_world = to_six.r * c6 + to_six.t;
+  const vector3 a6_world = to_six.r * a[5];  // the sixth axis does not turn itself
+
+  // The first joint: (R1(q1) n) . v = kappa, v = O1^T (C - o1).
+  const vector3 v = o[0].r.transpose() * (c_world - o[0].t);
+  const double na = n.dot(a[0]);
+  double q1s[2];
+  const int n1 = trig((n - na * a[0]).dot(v), a[0].cross(n).dot(v), pa.kappa - na * a[0].dot(v), q1s);
+
+  int written = 0;
+  for (int i1 = 0; i1 < n1; ++i1) {
+    const double q1 = q1s[i1];
+    const motion f1 = o[0] * motion{turn(a[0], q1), vector3::Zero()};
+    const motion w = f1.inverse() * target;          // M O5 R5 O6 R6 Tool
+    const vector3 c1 = f1.inverse().r * (c_world - f1.t);
+    const vector3 d6 = f1.r.transpose() * a6_world;  // the sixth axis after joint 1
+
+    // The fifth: n . d6 = (O5^T s a4) . Rot(a5, q5) (O6 a6).
+    const vector3 u = o[4].r.transpose() * (pa.sign4 * a[3]);
+    const vector3 w6 = o[5].r * a[5];
+    const double aw = a[4].dot(w6);
+    double q5s[2];
+    const int n5 = trig(u.dot(w6 - aw * a[4]), u.dot(a[4].cross(w6)), n.dot(d6) - aw * u.dot(a[4]), q5s);
+    for (int i5 = 0; i5 < n5; ++i5) {
+      const double q5 = q5s[i5];
+      // The sixth: Rot(a6, q6) y = x.
+      const matrix3 r5 = turn(a[4], q5);
+      const vector3 x = o[5].r.transpose() * r5.transpose() * o[4].r.transpose() * (pa.sign4 * a[3]);
+      const vector3 y = tool.r * w.r.transpose() * n;
+      const double q6 = turn_between(a[5], y, x);
+      const matrix3 after = o[4].r * r5 * o[5].r * turn(a[5], q6) * tool.r;
+      const matrix3 rm = w.r * after.transpose();
+      const vector3 tm = c1 - rm * (o[4].t + o[4].r * c5);
+
+      // The planar arm: Rot(a2, q2) X(q3) = Y, X(q3) = o3 + O3 Rot(a3, q3) o4.
+      const vector3 y2 = o[1].r.transpose() * (tm - o[1].t);
+      const vector3 o3 = o[2].t, o4 = o[3].t;
+      const vector3 u3 = o[2].r.transpose() * o3;
+      const double a3o4 = a[2].dot(o4);
+      double q3s[2];
+      const int n3 = trig(2.0 * u3.dot(o4 - a3o4 * a[2]), 2.0 * u3.dot(a[2].cross(o4)),
+                          y2.squaredNorm() - o3.squaredNorm() - o4.squaredNorm() -
+                              2.0 * a3o4 * u3.dot(a[2]),
+                          q3s);
+      for (int i3 = 0; i3 < n3 && written < capacity; ++i3) {
+        const double q3 = q3s[i3];
+        const vector3 x3 = o3 + o[2].r * turn(a[2], q3) * o4;
+        const double q2 = turn_between(a[1], x3, y2);
+        const matrix3 before4 = o[1].r * turn(a[1], q2) * o[2].r * turn(a[2], q3) * o[3].r;
+        const double q4 = angle_of(before4.transpose() * rm, a[3]);
+        double q[6] = {q1, q2, q3, q4, q5, q6};
+        if (!refine(d, target, options{}, options{}.position_tolerance * reach(d), q, 8)) {
+          continue;
+        }
+        double row[6];
+        for (int k = 0; k < 6; ++k) {
+          row[pa.reversed ? 5 - k : k] = q[k];
+        }
+        append_new(d, row, out, written);
+      }
+    }
+  }
+  return written;
+}
+
 // --- IK types -----------------------------------------------------------
 //
 // IKFast's other kinds of target, a position with a direction, a ray, a cone

@@ -5,6 +5,18 @@ Changelog
 Unreleased
 ==========
 
+.. rubric:: Three parallel axes
+
+* ``parallel_form`` and ``six_r_kernel::solve_parallel``, the closed form for an
+  arm whose second to fourth axes are parallel and whose last two meet, the
+  Universal Robots shape, or its mirror taken from the tool: the first joint
+  from the component of the meeting point along the parallel axes, the fifth
+  from the sixth axis's, the sixth by a turn between vectors, and the parallel
+  joints as a planar arm. The shape and its constants are decided over
+  :math:`\Q`. ``six_joint_solver`` takes it after the wrist split; it agrees
+  with the elimination at 2000 random poses, in 13.5 µs a pose against 120,
+  and in MoveIt the arm of the Universal Robots shape solves in 17 µs.
+
 .. rubric:: IKFast's kinds of target
 
 * ``ik_solver`` (``varietas/ik/ik_types.hpp``) solves all sixteen of IKFast's

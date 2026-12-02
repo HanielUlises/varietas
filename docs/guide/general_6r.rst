@@ -231,6 +231,28 @@ returns, to the last bit, which the tests check.
 In MoveIt, the plugin (:doc:`moveit`) takes this route by itself for an arm
 without a wrist centre.
 
+Three parallel axes in closed form
+==================================
+
+The commonest arm without a wrist centre has a closed form, and the
+elimination is not needed for it. When the second, third and fourth axes are
+parallel and the fifth and sixth meet at a point :math:`C`, as on the arms
+Universal Robots build, the parallel joints move nothing along their common
+direction :math:`n`: the component of :math:`C` along :math:`n` is a constant,
+one equation in the cosine and sine of the first joint, two solutions. The
+direction of the sixth axis along :math:`n` fixes the fifth joint, two more;
+the sixth carries one known vector to another about its axis; and the three
+parallel joints are a planar arm placing a known point, the third from a
+distance, two solutions, the second and fourth after it. Eight configurations,
+each taken to the pose by Newton's steps and checked. Whether an arm has the
+shape is decided over :math:`\Q` on the exact chain, in its own frames, not
+Denavit–Hartenberg ones, and so are the constants; the mirror of the shape,
+the third to fifth axes parallel and the first two meeting, is the arm taken
+from its tool. :cpp:class:`varietas::ik::six_joint_solver` takes this route
+after the wrist split and before the elimination. On the arm of the Universal
+Robots shape it returns the same configurations as the elimination at every
+one of 2000 random poses, in a median of 13.5 µs against 120.
+
 Prismatic joints
 ================
 

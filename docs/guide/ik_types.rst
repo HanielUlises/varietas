@@ -128,7 +128,8 @@ Against IKFast
    * - Six joints, any shape
      - searches for a closed form, and can fail or hang on an arm it does not
        recognise
-     - elimination for any arm, the configurations counted exactly over
+     - closed forms for a spherical wrist and for three parallel axes,
+       elimination for any other arm, the configurations counted over
        :math:`\Q` modulo a prime
    * - Free joints
      - yes, discretised in its MoveIt plugin
@@ -148,7 +149,9 @@ Against IKFast
      - a C++ file
      - a header that needs only Eigen, identical to the solver in process
 
-What IKFast does that varietas does not: its closed forms, where it finds one,
-are a few microseconds; the elimination is about a tenth of a millisecond. An
-arm with a spherical wrist is split at it here too and solves in about ten
-microseconds.
+Speed: IKFast's closed forms, where it finds one, are a few microseconds.
+varietas has closed forms for the two shapes most arms have, a spherical wrist
+(about 10 µs a pose in MoveIt) and three parallel axes with the last two
+meeting, the Universal Robots shape (about 17 µs); any other arm goes to the
+elimination, about a tenth of a millisecond, where IKFast either finds a
+closed form after a long generation or none.
