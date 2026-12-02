@@ -403,13 +403,24 @@ inline motion forward(const data& d, const double* q, Eigen::Matrix<double, 6, 6
 
 // Position error, and orientation error as the rotation vector of a small
 // rotation taking the arm's frame to the target's, both in the base frame.
+// Half the sum of the cross products of the frames' columns is sin(angle)
+// about the axis, which falls again past a quarter turn and vanishes at a
+// half: there the angle itself is taken, so that a frame half a turn off is
+// as far off as it is, and never accepted.
 inline Eigen::Matrix<double, 6, 1> pose_error(const motion& at, const motion& target) {
   Eigen::Matrix<double, 6, 1> e;
   vector3 o = vector3::Zero();
   for (int k = 0; k < 3; ++k) {
     o += at.r.col(k).cross(target.r.col(k));
   }
-  e << target.t - at.t, 0.5 * o;
+  o *= 0.5;
+  const double c = 0.5 * ((at.r.transpose() * target.r).trace() - 1.0);
+  if (c < 0.0) {
+    const double s = o.norm();
+    const double angle = std::atan2(s, c);
+    o = s > 0.0 ? vector3(o * (angle / s)) : vector3(angle, 0.0, 0.0);
+  }
+  e << target.t - at.t, o;
   return e;
 }
 

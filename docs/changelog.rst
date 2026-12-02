@@ -20,6 +20,11 @@ Unreleased
   singular ones among them (``test_ik_types_grid``), and ``test_closed_grid``
   runs the closed forms and the elimination on such grids, checking that every
   answer reaches its pose and that regular configurations come back.
+* ``pose_error`` takes the angle itself past a quarter turn. Half the sum of
+  the cross products of the frames' columns is the sine of the angle, which
+  vanishes at a half turn, so a configuration half a turn off in orientation
+  was accepted: at 4 of the grid's poses on an arm whose first and last axes
+  line up, the elimination returned one.
 * ``solve_typed`` has a last resort for targets on the workspace's boundary:
   poses turned about the tool's direction for TranslationDirection5D and
   Ray4D, then nudges of growing size with damped steps back, keeping only

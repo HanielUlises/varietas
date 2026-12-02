@@ -221,13 +221,12 @@ TEST(ClosedGrid, ThreeParallelAxes) {
 TEST(ClosedGrid, ShoulderPairAndASkewedWrist) { six_on_grid(varietas_test::skewed_wrist_six(), true); }
 
 TEST(ClosedGrid, EliminationAsTheControl) {
-  // The elimination's own gaps on this arm. Astray: where the first and last
-  // axes line up, a configuration half a turn off in orientation is
-  // accepted, since the orientation error the kernel measures, the sum of the
-  // cross products of the frames' columns, vanishes at a half turn. Dropped:
-  // two configurations whose roots coincide in the eliminated joint, at a
-  // clean cut, come back as one.
-  six_on_grid(varietas_test::broken_wrist_six(), false, {0, 4, 15});
+  // The elimination's own gap on this arm. Dropped: two configurations whose
+  // roots coincide in the eliminated joint, at a clean cut, come back as one.
+  // (A configuration half a turn off in orientation, where the first and
+  // last axes line up, was once accepted: the kernel's orientation error was
+  // sin(angle), which vanishes at a half turn.)
+  six_on_grid(varietas_test::broken_wrist_six(), false, {0, 0, 15});
   six_on_grid(varietas_test::general_six(), false);
 }
 
