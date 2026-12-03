@@ -22,6 +22,12 @@ if [ -z "$VARIETAS_INSIDE_XVFB" ]; then
 fi
 
 PERIOD="${PERIOD:-20.0}"
+# Recorded SLOW times slower than it plays: RViz renders in software here,
+# and with a robot model as well it falls behind, holding a frame and then
+# jumping. Run slowed down it keeps up, and the recording is sped up again.
+SLOW="${SLOW:-1}"
+SHOWN="$PERIOD"
+PERIOD=$(awk "BEGIN{printf \"%.1f\", $PERIOD*$SLOW}")
 FPS="${FPS:-15}"
 WIDTH="${WIDTH:-1100}"
 OUT="${OUT:-docs/figures/every_configuration.gif}"
@@ -32,6 +38,10 @@ WORK="${WORK:-$(mktemp -d -t record_every_configuration.XXXXXX)}"
 SETTLE="${SETTLE:-$(awk "BEGIN{print $PERIOD+3}")}"
 mkdir -p "$WORK"
 
+if pgrep -f "[v]arietas_demo/every_configuration_node" >/dev/null; then
+  echo "an every_configuration_node is already running, and would publish into this recording"
+  exit 1
+fi
 export LIBGL_ALWAYS_SOFTWARE=1
 source /opt/ros/humble/setup.bash
 source install/setup.bash
@@ -45,7 +55,13 @@ cleanup() {
   kill -INT $LAUNCH 2>/dev/null || true
   for _ in $(seq 1 16); do kill -0 $LAUNCH 2>/dev/null || break; sleep 0.5; done
   pkill -KILL -x rviz2 2>/dev/null || true
-  pkill -KILL -x every_configuration_node 2>/dev/null || true
+  # By the command line: a process's name is cut to fifteen characters, so
+  # -x never matched the node, and every one a recording left running went on
+  # publishing into the next. The brackets keep the pattern from matching the
+  # command that carries it.
+  pkill -KILL -f "[v]arietas_demo/every_configuration_node" 2>/dev/null || true
+  pkill -KILL -f "[l]ib/robot_state_publisher/robot_state_publisher" 2>/dev/null || true
+  pkill -KILL -f "[s]tatic_transform_publisher --frame-id world" 2>/dev/null || true
 }
 trap cleanup EXIT
 
@@ -81,7 +97,7 @@ xdotool windowmove "$WIN" 0 0 windowsize "$WIN" 2400 1350
 # the renderer's cost as its own. So the two are kept apart.
 CORES=$(nproc)
 taskset -acp "0-$((CORES - 3))" "$(pgrep -x rviz2)" >/dev/null
-taskset -acp "$((CORES - 1))" "$(pgrep -f every_configuration_node | head -1)" >/dev/null
+taskset -acp "$((CORES - 1))" "$(pgrep -f "[v]arietas_demo/every_configuration_node" | head -1)" >/dev/null
 sleep 3
 
 RENDER=""
@@ -107,10 +123,10 @@ ffmpeg -hide_banner -loglevel error -y \
 cleanup
 trap - EXIT
 
-python3 tools/figures/every_configuration_captions.py "$WORK/trace.csv" "$START" "$PERIOD" "$W" "$H" \
+python3 tools/figures/every_configuration_captions.py "$WORK/trace.csv" "$START" "$PERIOD" "$W" "$H" "$SLOW" \
   >"$WORK/captions.ass"
 
-CAPTIONED="ass=$WORK/captions.ass,fps=$FPS,scale=$WIDTH:-2:flags=lanczos"
+CAPTIONED="setpts=PTS/$SLOW,ass=$WORK/captions.ass,fps=$FPS,scale=$WIDTH:-2:flags=lanczos"
 ffmpeg -hide_banner -loglevel error -y -i "$WORK/raw.mkv" \
   -vf "$CAPTIONED,palettegen=max_colors=160:stats_mode=diff" "$WORK/pal.png"
 ffmpeg -hide_banner -loglevel error -y -i "$WORK/raw.mkv" -i "$WORK/pal.png" \
@@ -124,7 +140,7 @@ fi
 # and a tenth the size.
 if [ -n "$VIDEO" ]; then
   ffmpeg -hide_banner -loglevel error -y -i "$WORK/raw.mkv" \
-    -vf "ass=$WORK/captions.ass,scale=1600:-2:flags=lanczos,format=yuv420p" \
+    -vf "setpts=PTS/$SLOW,ass=$WORK/captions.ass,scale=1600:-2:flags=lanczos,format=yuv420p" \
     -c:v libvpx-vp9 -b:v 0 -crf 36 -row-mt 1 -an "$VIDEO"
   echo "wrote $VIDEO ($(du -h "$VIDEO" | cut -f1))"
 fi

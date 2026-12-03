@@ -7,13 +7,17 @@ node writes, and how many configurations there are, how long a solve takes and
 how far the answers miss, from its rows.
 
 Usage: every_configuration_captions.py <trace.csv> <start wall time> <duration s>
-                                       <width> <height>
+                                       <width> <height> [slow]
+
+With `slow`, the recording ran that many times slower than it plays, and the
+captions' times are divided by it.
 """
 
 import csv
 import sys
 
 trace_path, start, duration, width, height = sys.argv[1:6]
+slow = float(sys.argv[6]) if len(sys.argv) > 6 else 1.0
 start = float(start)
 duration = float(duration)
 width = int(width)
@@ -73,7 +77,8 @@ def live(row):
 
 
 timed = [(float(r["wall"]) - start, r) for r in rows]
-timed = [(t, r) for t, r in timed if -0.5 <= t <= duration + 0.5]
+timed = [(t / slow, r) for t, r in timed if -0.5 <= t <= duration + 0.5]
+duration /= slow
 previous = None
 for i, (t, row) in enumerate(timed):
     text = live(row)
