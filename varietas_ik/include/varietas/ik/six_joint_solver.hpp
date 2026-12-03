@@ -60,7 +60,9 @@ class six_joint_solver {
     if (closed_ != six_r_kernel::closed_shape::none) {
       return std::string(closed_ == six_r_kernel::closed_shape::shoulder_pair
                              ? "closed form for a shoulder pair and a wrist"
-                             : "closed form for two parallel axes and a wrist") +
+                         : closed_ == six_r_kernel::closed_shape::parallel_pair
+                             ? "closed form for two parallel axes and a wrist"
+                             : "closed form for three turns and a wrist, by a quartic") +
              (from_tool_ ? ", taken from the tool" : "");
     }
     if (route_ == route::wrist) {

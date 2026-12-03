@@ -280,7 +280,8 @@ inline std::string emit_ik(const ik_solver& solver, const chain<rational>& robot
       << "// Every configuration of an arm of " << ts.real.joints << " joints striking a "
       << to_string(solver.type()) << " target, as IKFast\n"
       << "// names its kinds: the arm padded with virtual joints at its tool that absorb\n"
-      << "// the freedom the target leaves, solved by elimination, and every answer\n"
+      << "// the freedom the target leaves, solved in closed form where its shape admits\n"
+      << "// one and by elimination otherwise, and every answer\n"
       << "// checked against the target by the arm's own forward kinematics. Needs Eigen.\n";
   if (!options.source_note.empty()) {
     out << "//\n// " << options.source_note << "\n";
@@ -331,8 +332,35 @@ inline std::string emit_ik(const ik_solver& solver, const chain<rational>& robot
   }
   out << "    s.real.tool_rotation = " << detail::double_array(ts.real.tool_rotation) << ";\n"
       << "    s.real.tool_translation = " << detail::double_array(ts.real.tool_translation) << ";\n";
+  if (ts.flat.turns != 0) {
+    // The planar arm or SCARA tried first.
+    const auto& f = ts.flat;
+    out << "    s.flat.turns = " << f.turns << ";\n"
+        << "    s.flat.turn = {{" << f.turn[0] << ", " << f.turn[1] << ", " << f.turn[2] << "}};\n"
+        << "    s.flat.sign = " << detail::double_array(f.sign) << ";\n"
+        << "    s.flat.slide = " << f.slide << ";\n"
+        << "    s.flat.slide_sign = " << detail::double_literal(f.slide_sign) << ";\n"
+        << "    s.flat.joints = " << f.joints << ";\n";
+    for (int k = 0; k < 3; ++k) {
+      out << "    s.flat.centre[" << k << "] = " << detail::double_array(f.centre[k]) << ";\n";
+    }
+    out << "    s.flat.tool = " << detail::double_array(f.tool) << ";\n"
+        << "    s.flat.height = " << detail::double_literal(f.height) << ";\n"
+        << "    s.flat.heading = " << detail::double_literal(f.heading) << ";\n"
+        << "    s.flat.n = " << detail::double_array(f.n) << ";\n"
+        << "    s.flat.e1 = " << detail::double_array(f.e1) << ";\n"
+        << "    s.flat.e2 = " << detail::double_array(f.e2) << ";\n";
+  }
   if (ts.route == 0) {
     out << detail::data_statements(ts.six, "s.six");
+    if (ts.closed != 0) {
+      // The closed form tried first, on the padded arm as its shape takes it.
+      out << detail::data_statements(ts.ends.arm, "s.ends.arm")
+          << "    s.closed = " << ts.closed << ";\n"
+          << "    s.ends.shape = " << k << "::closed_shape(" << ts.closed << ");\n"
+          << "    s.ends.reversed = " << (ts.ends.reversed ? "true" : "false") << ";\n"
+          << "    s.ends.frame = " << k << "::zero_frame(s.ends.arm);\n";
+    }
   } else if (ts.route == 1) {
     out << detail::held_statements(ts.held, "s.held");
   } else {

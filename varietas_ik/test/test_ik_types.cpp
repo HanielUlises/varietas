@@ -94,6 +94,31 @@ TEST(IkTypes, TranslationAxisAngleNorm4DOnScaras) {
   solves(ik_type::translation_z_axis_angle_y_norm4d, scara({2, 0, 1}), x_dir);
 }
 
+// The closed forms each kind takes where the arm admits one: three turns and
+// a virtual wrist by Pieper's quartic, for a position, and planar arms and
+// SCARAs as planar arms; arms of no such shape are padded.
+TEST(IkTypes, TakesTheClosedFormsTheArmAdmits) {
+  const auto build = [](ik_type type, const chain<rational>& robot, const varietas::vector3<rational>& d) {
+    varietas::ik::ik_type_options o;
+    o.direction = d;
+    std::string why;
+    auto s = varietas::ik::ik_solver::build(robot, type, &why, o);
+    EXPECT_TRUE(s) << why;
+    return s;
+  };
+  const auto g = varietas_test::general_six();
+  EXPECT_EQ(build(ik_type::translation3d, first(g, 3), z_dir)->kernel().closed,
+            static_cast<int>(varietas::ik::six_r_kernel::closed_shape::general_arm));
+  EXPECT_EQ(build(ik_type::translation_xy2d, varietas_test::planar_two_link(), z_dir)->kernel().flat.turns, 2);
+  EXPECT_EQ(build(ik_type::translation_xy_orientation3d, varietas_test::planar_three_link(), z_dir)->kernel().flat.turns,
+            3);
+  EXPECT_EQ(build(ik_type::translation_x_axis_angle_z_norm4d, scara({0, 1, 2}), x_dir)->kernel().flat.turns, 3);
+  EXPECT_EQ(build(ik_type::translation_y_axis_angle_x_norm4d, scara({1, 2, 0}), x_dir)->kernel().flat.turns, 3);
+  EXPECT_EQ(build(ik_type::translation_z_axis_angle_y_norm4d, scara({2, 0, 1}), x_dir)->kernel().flat.turns, 3);
+  EXPECT_EQ(build(ik_type::translation_direction5d, first(g, 5), z_dir)->kernel().closed, 0);
+  EXPECT_EQ(build(ik_type::translation_x_axis_angle4d, first(g, 4), z_dir)->kernel().flat.turns, 0);
+}
+
 TEST(IkTypes, RefusesAnArmWithTheWrongNumberOfJoints) {
   std::string why;
   EXPECT_FALSE(varietas::ik::ik_solver::build(varietas_test::general_six(), ik_type::translation_direction5d, &why));

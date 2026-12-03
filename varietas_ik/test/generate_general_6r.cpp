@@ -13,6 +13,7 @@
 #include "varietas/ik/redundant.hpp"
 
 #include "arms.hpp"
+#include "ik_type_targets.hpp"
 
 namespace {
 
@@ -76,12 +77,36 @@ bool write_typed(const char* path) {
   return static_cast<bool>(out);
 }
 
+// A kind of target on an arm whose solver takes a closed form: Translation3D
+// on three joints, by the quartic with a virtual wrist, and a Norm4D kind on
+// a SCARA, as a planar arm.
+bool write_closed_typed(const varietas::chain<varietas::rational>& robot, varietas::ik::ik_type type,
+                        const varietas::vector3<varietas::rational>& direction, const std::string& name,
+                        const char* path) {
+  varietas::ik::ik_type_options o;
+  o.direction = direction;
+  std::string why;
+  const auto solver = varietas::ik::ik_solver::build(robot, type, &why, o);
+  if (!solver) {
+    std::fprintf(stderr, "%s: %s\n", name.c_str(), why.c_str());
+    return false;
+  }
+  varietas::codegen::emit_options options;
+  options.name = name;
+  options.source_note = std::string("From the test arm ") + robot.name() + ", for " +
+                        varietas::ik::to_string(type) + ".";
+  std::ofstream out(path);
+  out << varietas::ik::emit_ik(*solver, robot, options);
+  return static_cast<bool>(out);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 6) {
+  if (argc != 8) {
     std::fprintf(stderr,
-                 "usage: %s <general header> <ur header> <iiwa header> <five header> <panda header>\n",
+                 "usage: %s <general header> <ur header> <iiwa header> <five header> <panda header>"
+                 " <translation header> <scara header>\n",
                  argv[0]);
     return 2;
   }
@@ -89,7 +114,13 @@ int main(int argc, char** argv) {
                  write(varietas_test::ur_style_six_limited(), "ur_ik", argv[2]) &&
                  write_held(varietas_test::iiwa_shaped_seven(), 2, "iiwa_ik", argv[3]) &&
                  write_typed(argv[4]) &&
-                 write_held(varietas_test::panda(), 6, "panda_ik", argv[5])
+                 write_held(varietas_test::panda(), 6, "panda_ik", argv[5]) &&
+                 write_closed_typed(ik_type_targets::first(varietas_test::general_six(), 3),
+                                    varietas::ik::ik_type::translation3d,
+                                    varietas::vector3<varietas::rational>::unit(2), "translation_ik", argv[6]) &&
+                 write_closed_typed(ik_type_targets::scara({0, 1, 2}),
+                                    varietas::ik::ik_type::translation_x_axis_angle_z_norm4d,
+                                    varietas::vector3<varietas::rational>::unit(0), "scara_ik", argv[7])
              ? 0
              : 1;
 }

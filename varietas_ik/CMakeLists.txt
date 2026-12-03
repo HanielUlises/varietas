@@ -161,16 +161,19 @@ if(BUILD_TESTING)
   set(iiwa_header ${generated_dir}/iiwa_7r_ik.hpp)
   set(five_header ${generated_dir}/five_5d_ik.hpp)
   set(panda_header ${generated_dir}/panda_7r_ik.hpp)
+  set(translation_header ${generated_dir}/translation_3d_ik.hpp)
+  set(scara_header ${generated_dir}/scara_4d_ik.hpp)
   add_custom_command(
     OUTPUT ${general_header} ${ur_header} ${iiwa_header} ${five_header} ${panda_header}
+           ${translation_header} ${scara_header}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${generated_dir}
     COMMAND generate_general_6r ${general_header} ${ur_header} ${iiwa_header} ${five_header}
-            ${panda_header}
+            ${panda_header} ${translation_header} ${scara_header}
     DEPENDS generate_general_6r
-    COMMENT "Eliminating five arms and emitting their solvers")
+    COMMENT "Eliminating seven arms and emitting their solvers")
   add_custom_target(general_header_target
                     DEPENDS ${general_header} ${ur_header} ${iiwa_header} ${five_header}
-                            ${panda_header})
+                            ${panda_header} ${translation_header} ${scara_header})
 
   ament_add_gtest(test_generated_general_6r test/test_generated_general_6r.cpp TIMEOUT 600)
   target_link_libraries(test_generated_general_6r ${PROJECT_NAME})

@@ -258,6 +258,38 @@ inline chain<rational> general_six() {
   return robot;
 }
 
+// The general arm's first three joints with a spherical wrist after them,
+// whose axes are skew to every other: no shoulder pair and no parallel axes,
+// so its arm is placed by Pieper's quartic.
+inline chain<rational> wrist_on(const chain<rational>& three, const std::string& name) {
+  const auto r = [](long n, long d) { return varietas::make_rational(n, d); };
+  const auto I = rigid_transform<rational>::identity();
+  chain<rational> robot(name);
+  for (std::size_t i = 0; i < 3; ++i) {
+    robot.add_joint(three.joints()[i]);
+  }
+  robot.add_joint(revolute_joint<rational>("w1", vector3<rational>(r(1, 3), r(2, 3), r(2, 3)),
+                                           at(r(3, 10), r(1, 20), r(1, 10))));
+  robot.add_joint(revolute_joint<rational>("w2", vector3<rational>(r(2, 7), r(-6, 7), r(3, 7)), I));
+  robot.add_joint(revolute_joint<rational>("w3", vector3<rational>(nil(), r(3, 5), r(4, 5)), I));
+  robot.set_tool(at(r(1, 20), nil(), r(1, 10)));
+  return robot;
+}
+
+inline chain<rational> general_three_and_wrist() { return wrist_on(general_six(), "general_3r_wrist"); }
+
+// Its first two axes parallel and the third skew to them: the quartic's
+// equation of degree one in the third angle.
+inline chain<rational> parallel_first_pair_and_wrist() {
+  const auto r = [](long n, long d) { return varietas::make_rational(n, d); };
+  chain<rational> three("p");
+  three.add_joint(revolute_joint<rational>("a", vector3<rational>::unit(2), rigid_transform<rational>::identity()));
+  three.add_joint(revolute_joint<rational>("b", vector3<rational>::unit(2), at(r(2, 5), r(1, 10), r(1, 5))));
+  three.add_joint(revolute_joint<rational>("c", vector3<rational>(r(2, 3), r(1, 3), r(2, 3)),
+                                           at(r(3, 10), r(-1, 10), r(1, 10))));
+  return wrist_on(three, "parallel_first_pair_wrist");
+}
+
 // An arm of the shape Universal Robots build: a base about z, then shoulder,
 // elbow and first wrist joint about three parallel axes, then a wrist about z
 // and a last joint about y, each axis offset from the last so that no three

@@ -140,6 +140,15 @@ inline six_r_kernel::closed_shape closed_shape_of(const chain<rational>& six) {
       !cross(p[2] - p[1], w[1]).is_zero()) {
     return shape::parallel_pair;
   }
+  // Any other three turns before the wrist, by Pieper's quartic, unless the
+  // first two axes meet on the third (the shoulder pair's degenerate case),
+  // coincide, or all three are parallel: then the wrist centre is not placed
+  // by the three at finitely many angles.
+  const bool parallel01 = cross(w[0], w[1]).is_zero();
+  if (!meet(0, 1) && !(parallel01 && cross(p[1] - p[0], w[0]).is_zero()) &&
+      !(parallel01 && cross(w[1], w[2]).is_zero())) {
+    return shape::general_arm;
+  }
   return shape::none;
 }
 

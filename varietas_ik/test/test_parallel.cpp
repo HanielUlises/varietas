@@ -152,6 +152,74 @@ TEST(Parallel, ASphericalShoulderSplitFromTheTool) {
   EXPECT_EQ(disagreed, 0);
 }
 
+// Any three turns before a spherical wrist, by Pieper's quartic, against the
+// elimination: the arm itself, its first pair parallel, and the general arm
+// taken from its tool, a spherical shoulder before three turns.
+void the_quartic_agrees(const varietas::chain<varietas::rational>& robot, bool from_tool) {
+  std::string why;
+  const auto six = varietas::ik::six_joint_solver::build(robot, &why);
+  ASSERT_TRUE(six) << why;
+  EXPECT_EQ(six->closed_form(), kernel::closed_shape::general_arm) << robot.name();
+  EXPECT_EQ(six->from_tool(), from_tool);
+  const auto elimination = varietas::ik::general_6r_solver::build(robot, &why);
+  ASSERT_TRUE(elimination) << why;
+  const auto arm = varietas::chain_cast<double>(robot.fold_fixed_joints());
+  std::mt19937 random(29);
+  std::uniform_real_distribution<double> angle(-pi, pi);
+  double a[6 * 16], b[6 * 16];
+  int missed = 0, disagreed = 0;
+  std::vector<double> times;
+  for (int trial = 0; trial < 2000; ++trial) {
+    std::vector<double> q(6);
+    for (double& v : q) {
+      v = angle(random);
+    }
+    const auto t = varietas::forward_kinematics(arm, q);
+    double p[3], r[9];
+    for (int i = 0; i < 3; ++i) {
+      p[i] = t.translation()[i];
+      for (int j = 0; j < 3; ++j) {
+        r[3 * i + j] = t.rotation()(i, j);
+      }
+    }
+    const auto start = std::chrono::steady_clock::now();
+    const int closed = six->solve(p, r, a, 16);
+    times.push_back(1e6 * std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+    const int eliminated = elimination->solve(p, r, b, 16);
+    bool own = false;
+    for (int k = 0; k < closed; ++k) {
+      own = own || gap(&a[6 * k], q.data()) < 1e-6;
+    }
+    missed += own ? 0 : 1;
+    bool same = closed == eliminated;
+    for (int k = 0; k < closed && same; ++k) {
+      bool found = false;
+      for (int m = 0; m < eliminated && !found; ++m) {
+        found = gap(&a[6 * k], &b[6 * m]) < 1e-4;
+      }
+      same = found;
+    }
+    disagreed += same ? 0 : 1;
+  }
+  std::sort(times.begin(), times.end());
+  std::printf("[ %-15s ] the quartic, median %.1f us a pose\n", robot.name().c_str(), times[1000]);
+  EXPECT_EQ(missed, 0) << robot.name();
+  EXPECT_EQ(disagreed, 0) << robot.name();
+}
+
+TEST(Parallel, AnyThreeTurnsBeforeAWristByTheQuartic) {
+  the_quartic_agrees(varietas_test::general_three_and_wrist(), false);
+}
+
+TEST(Parallel, AParallelFirstPairBeforeAWristByTheQuartic) {
+  the_quartic_agrees(varietas_test::parallel_first_pair_and_wrist(), false);
+}
+
+TEST(Parallel, AShoulderBeforeAnyThreeTurnsByTheQuarticFromTheTool) {
+  the_quartic_agrees(
+      varietas::ik::parallel_detail::reversed(varietas_test::general_three_and_wrist().fold_fixed_joints()), true);
+}
+
 TEST(Parallel, TheRouteIsTakenAndOtherArmsAreNot) {
   std::string why;
   const auto ur = varietas::ik::six_joint_solver::build(varietas_test::ur_style_six(), &why);

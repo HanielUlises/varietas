@@ -241,6 +241,92 @@ inline padded pad(const chain<rational>& folded, ik_type type, const vector3<rat
   return out;
 }
 
+// The arm as a planar arm or a SCARA for the kinds measured about one world
+// axis, if its turns are all about that axis and its slides along it, with
+// the counts the kind needs; else an arm with no turns, which is not tried.
+inline six_r_kernel::planar_arm planar_form(const chain<rational>& folded, ik_type type,
+                                            const vector3<rational>& dir) {
+  six_r_kernel::planar_arm a;
+  std::size_t up = 2, from = 0, turns = 3, slides = 0;
+  switch (type) {
+    case ik_type::translation_xy2d: turns = 2; break;
+    case ik_type::translation_xy_orientation3d: break;
+    case ik_type::translation_x_axis_angle_z_norm4d: slides = 1; break;
+    case ik_type::translation_y_axis_angle_x_norm4d: up = 0; from = 1; slides = 1; break;
+    case ik_type::translation_z_axis_angle_y_norm4d: up = 1; from = 2; slides = 1; break;
+    default: return a;
+  }
+  const vector3<rational> n = vector3<rational>::unit(up), e1 = vector3<rational>::unit(from);
+  const vector3<rational> e2(n[1] * e1[2] - n[2] * e1[1], n[2] * e1[0] - n[0] * e1[2],
+                             n[0] * e1[1] - n[1] * e1[0]);
+  const auto dot = [](const vector3<rational>& x, const vector3<rational>& y) {
+    return rational(x[0] * y[0] + x[1] * y[1] + x[2] * y[2]);
+  };
+  const auto along = [&](const vector3<rational>& v) -> int {
+    return v == n ? 1 : v == vector3<rational>(rational(-n[0]), rational(-n[1]), rational(-n[2])) ? -1 : 0;
+  };
+  six_r_kernel::planar_arm none;
+  std::vector<std::array<rational, 2>> centres;
+  rigid_transform<rational> f = rigid_transform<rational>::identity();
+  const auto& joints = folded.joints();
+  for (std::size_t i = 0; i < joints.size(); ++i) {
+    f = f * joints[i].origin;
+    const vector3<rational> w = f.rotation() * joints[i].axis;
+    const int s = along(w);
+    if (s == 0) {
+      return none;
+    }
+    if (joints[i].type == joint_type::prismatic) {
+      if (a.slide >= 0) {
+        return none;
+      }
+      a.slide = static_cast<int>(i);
+      a.slide_sign = s;
+      continue;
+    }
+    if (a.turns == 3) {
+      return none;
+    }
+    a.turn[a.turns] = static_cast<int>(i);
+    a.sign[a.turns] = s;
+    centres.push_back({dot(f.translation(), e1), dot(f.translation(), e2)});
+    ++a.turns;
+  }
+  if (a.turns != static_cast<int>(turns) || (a.slide >= 0 ? 1u : 0u) != slides) {
+    return none;
+  }
+  const rigid_transform<rational> tool = f * folded.tool();
+  const std::array<rational, 2> point{dot(tool.translation(), e1), dot(tool.translation(), e2)};
+  // Turns whose centres coincide, or a placed point on the last centre, leave
+  // the law of cosines no angle to find.
+  const std::array<rational, 2> placed = turns == 3 ? centres[2] : point;
+  if (centres[0] == centres[1] || placed == centres[1]) {
+    return none;
+  }
+  if (turns == 3) {
+    // The heading: of the tool's x for TranslationXYOrientation3D, of its
+    // direction for the Norm4D kinds, which must lie across n.
+    const vector3<rational> h =
+        tool.rotation() * (slides == 0 ? vector3<rational>::unit(0) : dir);
+    if ((slides == 1 && dot(h, n) != 0) || (dot(h, e1) == 0 && dot(h, e2) == 0)) {
+      return none;
+    }
+    a.heading = std::atan2(dot(h, e2).get_d(), dot(h, e1).get_d());
+  }
+  for (std::size_t k = 0; k < centres.size(); ++k) {
+    a.centre[k] = {centres[k][0].get_d(), centres[k][1].get_d()};
+  }
+  a.tool = {point[0].get_d(), point[1].get_d()};
+  a.height = dot(tool.translation(), n).get_d();
+  a.joints = static_cast<int>(joints.size());
+  for (std::size_t k = 0; k < 3; ++k) {
+    a.n[k] = n[k].get_d();
+    a.e1[k] = e1[k].get_d();
+    a.e2[k] = e2[k].get_d();
+  }
+  return a;
+}
+
 }  // namespace ik_types_detail
 
 class ik_solver {
@@ -318,6 +404,12 @@ class ik_solver {
       return s;
     }
 
+    // A planar arm or a SCARA, for the kinds measured about one world axis:
+    // a closed form, tried before the padded arm.
+    if (options.free_joints.empty()) {
+      ts.flat = d::planar_form(folded, type, dir);
+    }
+
     // The padded arm is solved by elimination, whatever its shape, so that a
     // header carries one kind of solver for every kind of target.
     const d::padded p = d::pad(folded, type, dir);
@@ -334,6 +426,25 @@ class ik_solver {
       ts.route = 0;
       ts.six = six->data();
       ts.configurations = static_cast<int>(six->max_configurations());
+      // A padded arm of six turns with a wrist at either end, the virtual
+      // wrist of Translation3D among them, is tried in closed form first.
+      const chain<rational> padded_arm = p.arm.fold_fixed_joints();
+      bool all_turns = true;
+      for (const auto& j : padded_arm.joints()) {
+        all_turns = all_turns && j.type == joint_type::revolute;
+      }
+      if (all_turns) {
+        auto shape = closed_shape_of(padded_arm);
+        bool reversed = false;
+        if (shape == k::closed_shape::none) {
+          shape = closed_shape_of(parallel_detail::reversed(padded_arm));
+          reversed = shape != k::closed_shape::none;
+        }
+        if (shape != k::closed_shape::none) {
+          ts.closed = static_cast<int>(shape);
+          ts.ends = k::make_closed(kernel_arm(padded_arm), shape, reversed);
+        }
+      }
     } else {
       const auto many = redundant_solver::build(p.arm, held, &reason, options.solver);
       if (!many) {

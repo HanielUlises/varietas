@@ -245,9 +245,10 @@ takes the elimination by itself for an arm that admits no closed form.
 A spherical wrist in closed form
 ================================
 
-An arm whose last three axes meet at a wrist centre :math:`C` has a closed
-form whenever its first three joints do, and two shapes cover most arms that
-are built. Written as a product of exponentials about the axes at the zero
+An arm of six turns whose last three axes meet at a wrist centre :math:`C`
+has a closed form, as Pieper showed, unless its first three joints cannot
+place :math:`C` at finitely many angles: their first two axes coinciding, all
+three parallel, or the first two meeting on the third. Written as a product of exponentials about the axes at the zero
 configuration, the wrist joints fix :math:`C`, so the target fixes the point
 :math:`W` it goes to.
 
@@ -262,13 +263,26 @@ configuration, the wrist joints fix :math:`C`, so the target fixes the point
   depends on the third joint alone, Paden and Kahan's third subproblem, two
   solutions, and the first two then carry :math:`C` to :math:`W` about
   :math:`S`, their second, two more.
+* **Any other three turns**, Pieper's quartic, written without Denavit and
+  Hartenberg's parameters: with :math:`A` and :math:`B` the feet of the common
+  perpendicular of the first two axes, the first joint moves neither a
+  point's distance from its axis nor its height along it, so the second and
+  third must give :math:`C` those of :math:`W`. Both are linear in the part of
+  :math:`C` across the second axis, turned by the second joint, and taken in
+  a frame whose first direction is :math:`B - A` they are its two
+  coordinates, scaled by the distance between the axes and the sine of their
+  twist; that its length is fixed leaves an equation of degree two in the
+  cosine and sine of the third angle, a quartic in the tangent of its half,
+  solved as its companion matrix's eigenvalues: four solutions. Where the
+  first two axes are parallel, the height alone fixes the third angle, two
+  solutions, and the distance the second, two more.
 
 The wrist is then a rotation about three meeting axes, Paden and Kahan's
 second subproblem and a last turn: eight configurations at most. Each is
 checked by where it puts the wrist centre and whether its last turn is a turn
 at all, which costs far less than the arm's forward kinematics, and only one
 that fails, near a boundary of a subproblem, is taken through Newton's steps.
-Either shape taken from the tool, a spherical shoulder, is solved as that arm
+Any shape taken from the tool, a spherical shoulder, is solved as that arm
 reversed, which reaches the inverse pose at the same angles in the reverse
 order. Whether an arm has a shape is decided over :math:`\Q` on the exact
 chain, and its frame at the zero configuration is computed once. Against

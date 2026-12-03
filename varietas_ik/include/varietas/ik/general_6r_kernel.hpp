@@ -1341,10 +1341,209 @@ inline int solve_wrist_parallel(const data& d, const zero_frame& z, const double
   return written;
 }
 
+// The angles q with v' F v = 0, v = (1, cos q, sin q), F symmetric: a
+// quartic in the tangent of half the angle from an origin at which q = pi is
+// as far from a root as one of four quarter turns makes it, solved as its
+// companion matrix's eigenvalues, each real root polished by Newton's steps
+// on the angle. At most four; returns how many.
+inline int trig_quadratic_roots(const matrix3& form, double* roots) {
+  const auto value = [&](double q) {
+    const vector3 v(1.0, std::cos(q), std::sin(q));
+    return v.dot(form * v);
+  };
+  constexpr double pi = 3.14159265358979323846;
+  double origin = 0.0, far = -1.0;
+  for (int k = 0; k < 4; ++k) {
+    const double at = std::abs(value(k * 0.5 * pi + pi));
+    if (at > far) {
+      far = at;
+      origin = k * 0.5 * pi;
+    }
+  }
+  const double co = std::cos(origin), so = std::sin(origin);
+  matrix3 turn;
+  turn << 1.0, 0.0, 0.0, 0.0, co, -so, 0.0, so, co;
+  const matrix3 m = turn.transpose() * form * turn;
+  // (1 + t^2) v = a0 + a1 t + a2 t^2 at q = origin + 2 atan t.
+  const vector3 a[3] = {vector3(1.0, 1.0, 0.0), vector3(0.0, 0.0, 2.0), vector3(1.0, -1.0, 0.0)};
+  double e[5] = {0.0, 0.0, 0.0, 0.0, 0.0};
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 3; ++j) {
+      e[i + j] += a[i].dot(m * a[j]);
+    }
+  }
+  double scale = 0.0;
+  for (const double c : e) {
+    scale = std::max(scale, std::abs(c));
+  }
+  if (scale == 0.0) {
+    return 0;
+  }
+  int found = 0;
+  const auto keep = [&](double q) {
+    for (int k = 0; k < 3; ++k) {
+      const double s = std::sin(q), c = std::cos(q);
+      const vector3 v(1.0, c, s), dv(0.0, -s, c);
+      const double slope = 2.0 * dv.dot(form * v);
+      if (std::abs(slope) < 1e-12 * scale) {
+        break;
+      }
+      q -= v.dot(form * v) / slope;
+    }
+    roots[found++] = std::remainder(q, 2.0 * pi);
+  };
+  int degree = 4;
+  while (degree > 0 && std::abs(e[degree]) <= 1e-13 * scale) {
+    --degree;
+  }
+  if (degree < 4) {
+    keep(origin + pi);  // the root the tangent sends to infinity
+  }
+  if (degree == 0) {
+    return found;
+  }
+  const auto from_companion = [&](auto companion) {
+    const int n = static_cast<int>(companion.rows());
+    companion.setZero();
+    for (int i = 1; i < n; ++i) {
+      companion(i, i - 1) = 1.0;
+    }
+    for (int i = 0; i < n; ++i) {
+      companion(i, n - 1) = -e[i] / e[n];
+    }
+    const Eigen::EigenSolver<decltype(companion)> eig(companion, false);
+    for (int i = 0; i < n; ++i) {
+      const std::complex<double> t = eig.eigenvalues()[i];
+      if (std::abs(t.imag()) <= 1e-6 * (1.0 + std::abs(t))) {
+        keep(origin + 2.0 * std::atan(t.real()));
+      }
+    }
+  };
+  switch (degree) {
+    case 4: from_companion(Eigen::Matrix4d()); break;
+    case 3: from_companion(Eigen::Matrix3d()); break;
+    case 2: from_companion(Eigen::Matrix2d()); break;
+    default: from_companion(Eigen::Matrix<double, 1, 1>()); break;
+  }
+  return found;
+}
+
+// --- A spherical wrist after any three turns ------------------------------
+//
+// The first three joints, of no special shape, place the wrist centre C at
+// W, the point the target fixes: Pieper's quartic, without Denavit and
+// Hartenberg's parameters. Take A and B the feet of the common perpendicular
+// of the first two axes, w0 through A and u through B, and d = B - A, across
+// both. The first joint moves neither a point's distance from its axis nor
+// its height along it, so the second and third must put C at W's. With h the
+// third joint's image of C, from B, and Z its part across u turned by the
+// second joint, in a frame across u whose first direction is d's:
+//
+//   |d| Z_a = (|W - A|^2 - |h|^2 - |d|^2) / 2      the distance
+//   s Z_b   = w0 . (W - A) - (w0 . u)(u . h)        the height
+//
+// s the sine of the twist between the axes. Then |Z| = |h across u| is an
+// equation in the third angle alone, of degree two in its cosine and sine:
+// four solutions at most. Where the axes meet, d = 0, or are parallel,
+// s = 0, one of the two is an equation in the third angle alone, of degree
+// one, and Z is where a line crosses a circle, two more. The second angle
+// turns h's part across u to Z, the first carries the point to W, and the
+// wrist is as before. Eight at most.
+inline int solve_wrist_general(const data& d, const zero_frame& z, const double* position,
+                               const double* rotation, double* out, int capacity) {
+  const auto& w = z.w;
+  const auto& p = z.p;
+  const vector3& c = z.c;
+  const motion target = target_of(position, rotation);
+  const vector3 centre = z.centre_at(target, c);
+  const vector3 &w0 = w[0], &u = w[1], &w2 = w[2];
+  const vector3 r = p[1] - p[0];
+  const double c01 = w0.dot(u), across = 1.0 - c01 * c01;
+  const double length = reach(d);
+  vector3 a = p[0], b = p[1] - u * u.dot(r);
+  if (across > 1e-12) {
+    a = p[0] + w0 * ((w0.dot(r) - c01 * u.dot(r)) / across);
+    b = p[1] + u * ((c01 * w0.dot(r) - u.dot(r)) / across);
+  }
+  const vector3 dd = b - a;
+  const double dn = dd.norm();
+  const bool meet = dn <= 1e-9 * length, parallel = across <= 1e-12;
+  if (meet && parallel) {
+    return 0;
+  }
+  const vector3 ea = meet ? vector3((w0 - c01 * u).normalized()) : vector3(dd / dn);
+  const vector3 eb = u.cross(ea);
+  // h = h0 + hc cos q2 + hs sin q2; its parts as rows over (1, cos q2, sin q2).
+  const vector3 x = c - p[2];
+  const double x_along = w2.dot(x);
+  const vector3 hc = x - x_along * w2, hs = w2.cross(x), h0 = p[2] - b + x_along * w2;
+  const vector3 hh(h0.dot(h0) + hc.dot(hc), 2.0 * h0.dot(hc), 2.0 * h0.dot(hs));  // |h|^2
+  const vector3 uh(u.dot(h0), u.dot(hc), u.dot(hs));                                 // u . h
+  const vector3 wa = centre - a;
+  const vector3 g1 = 0.5 * (vector3(wa.dot(wa) - dn * dn, 0.0, 0.0) - hh);
+  const vector3 g2 = vector3(w0.dot(wa), 0.0, 0.0) - c01 * uh;
+  const auto affine = [](const vector3& f) {
+    matrix3 m = matrix3::Zero();
+    m(0, 0) = f[0];
+    m(0, 1) = m(1, 0) = 0.5 * f[1];
+    m(0, 2) = m(2, 0) = 0.5 * f[2];
+    return m;
+  };
+  double q2s[4];
+  int n2 = 0;
+  const double sigma = w0.dot(eb);
+  if (meet) {
+    n2 = trig_solve(g1[1], g1[2], -g1[0], q2s);
+  } else if (parallel) {
+    n2 = trig_solve(g2[1], g2[2], -g2[0], q2s);
+  } else {
+    const double s2 = sigma * sigma, d2 = dn * dn;
+    const matrix3 form = s2 * g1 * g1.transpose() + d2 * g2 * g2.transpose() -
+                         d2 * s2 * (affine(hh) - uh * uh.transpose());
+    n2 = trig_quadratic_roots(form, q2s);
+  }
+  int written = 0;
+  for (int i2 = 0; i2 < n2 && written < capacity; ++i2) {
+    const double q2 = q2s[i2];
+    const vector3 v(1.0, std::cos(q2), std::sin(q2));
+    const vector3 h = h0 + hc * v[1] + hs * v[2];
+    const double ha = h.dot(ea), hb = h.dot(eb);
+    const double gamma1 = g1.dot(v), gamma2 = g2.dot(v);
+    double zs[4];
+    int nz = 0;
+    if (meet || parallel) {
+      const double za = meet ? gamma2 / w0.dot(ea) : gamma1 / dn;
+      const double left = ha * ha + hb * hb - za * za;
+      if (left < -1e-9 * length * length) {
+        continue;
+      }
+      const double zb = std::sqrt(std::max(left, 0.0));
+      zs[nz++] = za;
+      zs[nz++] = zb;
+      if (zb > 0.0) {
+        zs[nz++] = za;
+        zs[nz++] = -zb;
+      }
+    } else {
+      zs[nz++] = gamma1 / dn;
+      zs[nz++] = gamma2 / sigma;
+    }
+    for (int k = 0; 2 * k < nz && written < capacity; ++k) {
+      const double za = zs[2 * k], zb = zs[2 * k + 1];
+      const double q1 = std::atan2(ha * zb - hb * za, ha * za + hb * zb);
+      const vector3 f = b + rotation_about(u, std::cos(q1), std::sin(q1)) * h - a;
+      const vector3 fa = f - w0 * w0.dot(f), wa_across = wa - w0 * w0.dot(wa);
+      const double q0 = std::atan2(w0.dot(fa.cross(wa_across)), fa.dot(wa_across));
+      z.finish(d, target, c, centre, q0, q1, q2, out, written, capacity);
+    }
+  }
+  return written;
+}
+
 // The closed forms by shape, the arm itself or, with `reversed`, the arm
 // taken from its tool, which reaches the inverse pose at the same angles in
 // the reverse order.
-enum class closed_shape : int { none = 0, shoulder_pair = 1, parallel_pair = 2 };
+enum class closed_shape : int { none = 0, shoulder_pair = 1, parallel_pair = 2, general_arm = 3 };
 
 inline data reversed_data(const data& d) {
   const loop l = loop_of(d, true);
@@ -1405,6 +1604,8 @@ inline int solve_closed(const closed_arm& a, const double* position, const doubl
                     ? solve_pieper(a.arm, a.frame, position, rotation, out, capacity)
                 : a.shape == closed_shape::parallel_pair
                     ? solve_wrist_parallel(a.arm, a.frame, position, rotation, out, capacity)
+                : a.shape == closed_shape::general_arm
+                    ? solve_wrist_general(a.arm, a.frame, position, rotation, out, capacity)
                     : 0;
   for (int k = 0; a.reversed && k < n; ++k) {
     std::reverse(out + 6 * k, out + 6 * k + 6);
@@ -1861,6 +2062,67 @@ inline int solve_direction(const rotation_arm& a, const double* local, const dou
   return written;
 }
 
+// An arm whose turns all share one direction n and whose slides, if any, are
+// along it: a planar arm or a SCARA, asked for a position across n, a
+// heading about it, and a height along it (TranslationXY2D,
+// TranslationXYOrientation3D, the three Norm4D kinds). The turns move the
+// tool across n as a planar arm does, the heading is the sum of their angles,
+// and a slide sets the height. With a heading, the last turn's centre is
+// where the target and the heading put it; the first two turns place it, or
+// the tool, by the law of cosines: two solutions.
+struct planar_arm {
+  int turns = 0;  // 2 or 3; 0 when the arm is not of this shape
+  std::array<int, 3> turn{};          // which joints turn, in order
+  std::array<double, 3> sign{};       // each turn's axis . n, +1 or -1
+  int slide = -1;                     // which joint slides along n, if one does
+  double slide_sign = 0.0;
+  int joints = 0;
+  std::array<std::array<double, 2>, 3> centre{};  // each turn's axis across n, at zero
+  std::array<double, 2> tool{};       // the tool's point across n, at zero
+  double height = 0.0;                // n . the tool's point, at zero
+  double heading = 0.0;               // the heading at zero, with three turns
+  std::array<double, 3> n{}, e1{}, e2{};  // the heading is measured from e1 toward e2 = n x e1
+};
+
+inline int solve_planar(const planar_arm& a, const double* position, double angle, double* out,
+                        int capacity) {
+  using v2 = Eigen::Vector2d;
+  const vector3 p(position[0], position[1], position[2]);
+  const v2 target(p.dot(to_vector(a.e1)), p.dot(to_vector(a.e2)));
+  const auto at = [&](int k) { return v2(a.centre[k][0], a.centre[k][1]); };
+  const auto turned = [](double q, const v2& v) {
+    return v2(std::cos(q) * v[0] - std::sin(q) * v[1], std::sin(q) * v[0] + std::cos(q) * v[1]);
+  };
+  const auto cross = [](const v2& x, const v2& y) { return x[0] * y[1] - x[1] * y[0]; };
+  // The point the first two turns place, and where.
+  const double total = angle - a.heading;  // the turns' angles about n, summed
+  const v2 placed = a.turns == 3 ? at(2) : v2(a.tool[0], a.tool[1]);
+  const v2 goal = a.turns == 3 ? v2(target - turned(total, v2(a.tool[0], a.tool[1]) - at(2))) : target;
+  const v2 u = at(1) - at(0), v = placed - at(1), g = goal - at(0);
+  // |u + Rot(a2) v| = |g|: u . Rot(a2) v = (|g|^2 - |u|^2 - |v|^2) / 2.
+  double second[2];
+  const int n2 = trig_solve(u.dot(v), -cross(u, v), 0.5 * (g.squaredNorm() - u.squaredNorm() - v.squaredNorm()),
+                            second);
+  const double slide =
+      a.slide >= 0 ? (p.dot(to_vector(a.n)) - a.height) / a.slide_sign : 0.0;
+  int written = 0;
+  for (int k = 0; k < n2 && written < capacity; ++k) {
+    const v2 reached = u + turned(second[k], v);
+    const double first = std::atan2(cross(reached, g), reached.dot(g));
+    double* row = out + written * a.joints;
+    row[a.turn[0]] = wrap(first * a.sign[0]);
+    row[a.turn[1]] = wrap(second[k] * a.sign[1]);
+    if (a.turns == 3) {
+      row[a.turn[2]] = wrap((total - first - second[k]) * a.sign[2]);
+    }
+    if (a.slide >= 0) {
+      row[a.slide] = slide;
+    }
+    ++written;
+  }
+  return written;
+}
+
 // The kinds of target, in the order of varietas::ik::ik_type.
 enum class ik_kind : int {
   transform6d,
@@ -1928,6 +2190,12 @@ struct typed_solver {
   int user_free = 0;  // free joints of the arm itself, held before the virtual ones
   int padded_joints = 6;
   int configurations = 16;
+  // On route 0, the closed form the padded arm admits, if any, tried before
+  // its elimination: three joints and a virtual wrist, for a position.
+  int closed = 0;
+  closed_arm ends;
+  // A planar arm or a SCARA, tried before anything padded.
+  planar_arm flat;
 };
 
 // The pose of the padded arm a target asks for, and the held virtual values
@@ -2213,6 +2481,20 @@ inline int solve_typed(const typed_solver& ts, const ik_target& t, const double*
                ? solve_rotation(ts.rotation, t.rotation.data(), out, capacity)
                : solve_direction(ts.rotation, ts.direction.data(), t.direction.data(), out, capacity);
   }
+  if (ts.flat.turns != 0) {
+    // At most two; each checked against the target as its kind states it.
+    std::array<double, 2 * max_joints> rows{};
+    const int found = solve_planar(ts.flat, t.position.data(), t.angle, rows.data(), 2);
+    int written = 0;
+    for (int c = 0; c < found; ++c) {
+      if (written < capacity && strikes(ts, &rows[static_cast<std::size_t>(c) * ts.real.joints], t)) {
+        append_typed(ts, &rows[static_cast<std::size_t>(c) * ts.real.joints], out, written);
+      }
+    }
+    if (written > 0) {
+      return written;
+    }
+  }
   std::array<double, max_joints> held{};
   int held_count = 0;
   for (int k = 0; k < ts.user_free; ++k) {
@@ -2231,8 +2513,9 @@ inline int solve_typed(const typed_solver& ts, const ik_target& t, const double*
   // nudges that settle coinciding roots can bring back more before repeats go.
   constexpr int room = 64;
   std::array<double, room * max_joints> all{};
-  const int found = ts.route == 0 ? solve(ts.six, position, rotation, all.data(), room)
-                                  : solve_held(ts.held, held.data(), position, rotation, all.data(), room);
+  const int found = ts.route != 0 ? solve_held(ts.held, held.data(), position, rotation, all.data(), room)
+                    : ts.closed != 0 ? solve_closed(ts.ends, position, rotation, all.data(), room)
+                                     : solve(ts.six, position, rotation, all.data(), room);
   const int n = ts.real.joints;
   int written = 0;
   for (int c = 0; c < found && written < capacity; ++c) {
