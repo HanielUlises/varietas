@@ -529,6 +529,48 @@ bool VarietasKinematicsPlugin::search(const geometry_msgs::msg::Pose& ik_pose,
           0.5 * (d(2, 1) - d(1, 2)), 0.5 * (d(0, 2) - d(2, 0)), 0.5 * (d(1, 0) - d(0, 1));
       return e;
     };
+    // The geometric Jacobian, from one pass over the frames: a turning
+    // joint's column is its axis crossed with the lever to the tool, and its
+    // axis; a sliding joint's, its axis, and nothing. Near convergence it is
+    // the derivative of the pose the error measures, which is all the
+    // iteration needs.
+    const auto jacobian = [&](const std::vector<double>& x) {
+      const auto frames = varietas::link_frames(chain_, x);
+      const auto& tool = frames.back().translation();
+      Eigen::MatrixXd jac(6, static_cast<Eigen::Index>(n));
+      for (std::size_t c = 0; c < n; ++c) {
+        const auto& f = frames[c + 1];
+        const auto w = f.rotation() * chain_.joints()[c].axis;
+        const Eigen::Vector3d axis(w[0], w[1], w[2]);
+        const Eigen::Vector3d lever(tool[0] - f.translation()[0], tool[1] - f.translation()[1],
+                                    tool[2] - f.translation()[2]);
+        if (prismatic_[c]) {
+          jac.col(static_cast<Eigen::Index>(c)) << axis, Eigen::Vector3d::Zero();
+        } else {
+          jac.col(static_cast<Eigen::Index>(c)) << axis.cross(lever), axis;
+        }
+      }
+      return jac;
+    };
+    // The exact solve needs only held values at which the pose is reachable,
+    // which holds near the iteration's limit before it has converged: so it is
+    // tried once the error is below a millimetre, and the iteration goes on
+    // only where that finds nothing.
+    bool tried_near = false;
+    const auto try_near = [&](const std::vector<double>& x) {
+      tried_near = true;
+      std::vector<double> at(free_.size());
+      for (std::size_t k = 0; k < free_.size(); ++k) {
+        at[k] = x[free_[k]];
+      }
+      for (const auto& candidate : solve_all_held(ik_pose, ik_seed_state, at)) {
+        if (accept(candidate)) {
+          solution = candidate;
+          return true;
+        }
+      }
+      return false;
+    };
     // From the seed first, then, as KDL does, from random configurations
     // inside the ranges, until one converges or a quarter of the timeout is
     // spent; the rest is left for the sweep.
@@ -539,6 +581,7 @@ bool VarietasKinematicsPlugin::search(const geometry_msgs::msg::Pose& ik_pose,
     bool converged = false;
     for (int attempt = 0; !converged && std::chrono::steady_clock::now() < iteration_deadline; ++attempt) {
       if (attempt > 0) {
+        tried_near = false;
         for (std::size_t c = 0; c < n; ++c) {
           const double lo = limits_.limited[c] ? limits_.lower[c] : -M_PI;
           const double hi = limits_.limited[c] ? limits_.upper[c] : M_PI;
@@ -551,12 +594,13 @@ bool VarietasKinematicsPlugin::search(const geometry_msgs::msg::Pose& ik_pose,
         converged = true;
         break;
       }
-      Eigen::MatrixXd jac(6, static_cast<Eigen::Index>(n));
-      for (std::size_t c = 0; c < n; ++c) {
-        std::vector<double> moved = q;
-        moved[c] += 1e-7;
-        jac.col(static_cast<Eigen::Index>(c)) = (e - error(moved)) / 1e-7;
+      if (e.norm() < 1e-3 && !tried_near) {
+        if (try_near(q)) {
+          error_code.val = moveit_msgs::msg::MoveItErrorCodes::SUCCESS;
+          return true;
+        }
       }
+      const Eigen::MatrixXd jac = jacobian(q);
       const Eigen::Matrix<double, 6, 6> jjt =
           jac * jac.transpose() + 1e-4 * Eigen::Matrix<double, 6, 6>::Identity();
       const Eigen::VectorXd dq = jac.transpose() * jjt.ldlt().solve(e);
@@ -588,13 +632,7 @@ bool VarietasKinematicsPlugin::search(const geometry_msgs::msg::Pose& ik_pose,
         if (e.norm() < 1e-12) {
           break;
         }
-        Eigen::MatrixXd jac(6, static_cast<Eigen::Index>(n));
-        for (std::size_t c = 0; c < n; ++c) {
-          std::vector<double> moved = q;
-          moved[c] += 1e-7;
-          jac.col(static_cast<Eigen::Index>(c)) = (e - error(moved)) / 1e-7;
-        }
-        const Eigen::VectorXd dq = jac.completeOrthogonalDecomposition().solve(e);
+        const Eigen::VectorXd dq = jacobian(q).completeOrthogonalDecomposition().solve(e);
         for (std::size_t c = 0; c < n; ++c) {
           q[c] += dq[static_cast<Eigen::Index>(c)];
         }

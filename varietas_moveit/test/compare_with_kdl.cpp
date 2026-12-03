@@ -22,6 +22,7 @@
 #include <memory>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <moveit/kinematics_base/kinematics_base.h>
@@ -56,11 +57,23 @@ int compare(const std::string& name, const std::string& tip,
   pluginlib::ClassLoader<kinematics::KinematicsBase> loader("moveit_core",
                                                            "kinematics::KinematicsBase");
   auto varietas = loader.createSharedInstance("varietas_moveit/VarietasKinematicsPlugin");
-  auto kdl = loader.createSharedInstance("kdl_kinematics_plugin/KDLKinematicsPlugin");
-  if (!model || !varietas->initialize(node, *model, "manipulator", base, {tip}, 0.05) ||
-      !kdl->initialize(node, *model, "manipulator", base, {tip}, 0.05)) {
-    std::fprintf(stderr, "%s: a plugin did not initialise\n", name.c_str());
+  // varietas, KDL, and TRAC-IK where pluginlib finds it: it is not released
+  // for every distribution, and is built from source where it is not.
+  std::vector<std::pair<std::string, kinematics::KinematicsBasePtr>> solvers = {
+      {"varietas", varietas}, {"KDL", loader.createSharedInstance("kdl_kinematics_plugin/KDLKinematicsPlugin")}};
+  try {
+    solvers.emplace_back("TRAC-IK", loader.createSharedInstance("trac_ik_kinematics_plugin/TRAC_IKKinematicsPlugin"));
+  } catch (const pluginlib::PluginlibException&) {
+  }
+  if (!model) {
+    std::fprintf(stderr, "%s: no robot model\n", name.c_str());
     return 1;
+  }
+  for (const auto& [label, solver] : solvers) {
+    if (!solver->initialize(node, *model, "manipulator", base, {tip}, 0.05)) {
+      std::fprintf(stderr, "%s: %s did not initialise\n", name.c_str(), label.c_str());
+      return 1;
+    }
   }
   const auto* group = model->getJointModelGroup("manipulator");
 
@@ -68,7 +81,7 @@ int compare(const std::string& name, const std::string& tip,
   moveit::core::RobotState state(model);
   const int trials = 2000;
   const double timeout = 0.05;
-  tally v, k;
+  std::vector<tally> tallies(solvers.size());
   for (int t = 0; t < trials; ++t) {
     state.setToRandomPositions(group, generator);
     std::vector<double> target_q;
@@ -79,9 +92,9 @@ int compare(const std::string& name, const std::string& tip,
     std::vector<double> seed;
     state.copyJointGroupPositions(group, seed);
 
-    for (int which = 0; which < 2; ++which) {
-      auto& solver = which == 0 ? varietas : kdl;
-      tally& out = which == 0 ? v : k;
+    for (std::size_t which = 0; which < solvers.size(); ++which) {
+      auto& solver = solvers[which].second;
+      tally& out = tallies[which];
       std::vector<double> solution;
       moveit_msgs::msg::MoveItErrorCodes code;
       const auto start = std::chrono::steady_clock::now();
@@ -106,13 +119,13 @@ int compare(const std::string& name, const std::string& tip,
       }
     }
   }
-  std::printf("%s: %d reachable poses, random seeds, timeout %.0f ms for KDL\n\n", name.c_str(),
+  std::printf("%s: %d reachable poses, random seeds, timeout %.0f ms for the numerical solvers\n\n", name.c_str(),
               trials, timeout * 1000.0);
   std::printf("%-10s %10s %14s %14s %16s\n", "", "solved", "median", "99th centile",
               "worst position");
-  for (int which = 0; which < 2; ++which) {
-    const tally& t = which == 0 ? v : k;
-    std::printf("%-10s %9.1f%% %11.1f us %11.1f us %14.1e m\n", which == 0 ? "varietas" : "KDL",
+  for (std::size_t which = 0; which < solvers.size(); ++which) {
+    const tally& t = tallies[which];
+    std::printf("%-10s %9.1f%% %11.1f us %11.1f us %14.1e m\n", solvers[which].first.c_str(),
                 100.0 * t.solved / trials, median(t.microseconds), percentile(t.microseconds, 0.99),
                 t.worst);
   }

@@ -31,7 +31,11 @@ Unreleased
   joint's range as well as its steps. Against KDL on the real arms OpenRAVE
   ships, varietas solves every pose, the PR2's arm on its torso among them
   (from 81%), where KDL solves 98.2% to 100% (:doc:`guide/moveit`).
-* ``compare_with_kdl`` takes a URDF, its base and its tip.
+* ``compare_with_kdl`` takes a URDF, its base and its tip, and compares
+  TRAC-IK too where pluginlib finds it; the held-value iteration uses the
+  geometric Jacobian and tries the exact solve once within a millimetre,
+  which halves the 99th centile on arms of seven joints (0.56 to 0.70 ms,
+  TRAC-IK's 0.68 to 0.87 ms in its Speed mode).
 * The papers moved to ``paper/``: ``paper/general_6r`` and
   ``paper/parametric_cost``, each ready for arXiv with ``make arxiv``.
 
