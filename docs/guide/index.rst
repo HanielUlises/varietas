@@ -14,4 +14,5 @@ User guide
    general_6r
    ik_types
    moveit
+   python
    pose_ik

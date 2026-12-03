@@ -1,0 +1,72 @@
+======
+Python
+======
+
+``varietas_python`` builds a solver from a URDF given as a string and returns
+every configuration that reaches a target as a NumPy array. The solver is the
+one the MoveIt plugin builds (:doc:`moveit`): a closed form where the arm admits
+one, the elimination otherwise (:doc:`general_6r`), the joints beyond six held
+as IKFast's free joints are, or any of IKFast's other kinds of target
+(:doc:`ik_types`).
+
+A full pose
+===========
+
+.. code-block:: python
+
+   import numpy as np
+   import varietas
+
+   with open("arm.urdf") as f:
+       solver = varietas.Solver.from_urdf(f.read(), "base_link", "tool0")
+
+   print(solver.joint_names, solver.description)
+   position, rotation = solver.forward([0.1, -0.4, 0.8, 0.0, 0.5, 0.2])
+   configurations = solver.solve(position, rotation)   # shape (k, 6)
+
+``rotation`` is a :math:`3\times3` matrix, ``position`` three numbers, and the
+rows of the result are in the order of ``joint_names``, revolute joints in
+radians in :math:`(-\pi, \pi]`, prismatic ones in the URDF's units. An
+unreachable target gives an empty array.
+
+Held joints
+===========
+
+An arm of seven joints or more is solved with the joints beyond six held. They
+are named by ``free_joints``, or else chosen as the MoveIt plugin chooses them,
+and their values are given at each query:
+
+.. code-block:: python
+
+   solver = varietas.Solver.from_urdf(xml, "lbr_iiwa_link_0", "lbr_iiwa_link_7",
+                                      free_joints=["lbr_iiwa_joint_3"])
+   configurations = solver.solve(position, rotation, free_values=[0.4])
+
+Other kinds of target
+=====================
+
+``ik_type`` names the kind as IKFast does (``varietas.ik_types()`` lists them),
+and ``direction`` the tool's direction in its own frame, for the kinds that
+have one. Each query passes what its kind reads: ``position``, ``rotation``,
+``direction``, ``angle`` or ``local_point``.
+
+.. code-block:: python
+
+   solver = varietas.Solver.from_urdf(xml, "base_link", "tool", ik_type="TranslationDirection5D",
+                                      direction=(0, 0, 1))
+   configurations = solver.solve(position=[0.4, 0.1, 0.5], direction=[0, 0, -1])
+
+The direction's entries are read as their shortest decimals and made exact, so
+``(0.6, 0.8, 0)`` is the unit vector :math:`(3/5, 4/5, 0)`.
+
+Building
+========
+
+The package builds with the others (:doc:`packages`) and installs a module
+``varietas`` on the Python path of the workspace:
+
+.. code-block:: sh
+
+   colcon build --packages-up-to varietas_python
+   source install/setup.bash
+   python3 -c "import varietas; print(varietas.ik_types())"

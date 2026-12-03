@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>varietas_python</name>
+  <version>0.4.0</version>
+  <description>
+    Python bindings for varietas: a solver built from a URDF by the route the
+    MoveIt plugin takes, a closed form where the arm admits one and the
+    elimination otherwise, returning every configuration that reaches a target
+    as a NumPy array, for a full pose or any of IKFast's other kinds of target.
+  </description>
+  <maintainer email="hanielulises@gmail.com">Haniel Ulises</maintainer>
+  <license>Apache-2.0</license>
+  <url type="website">https://hanielulises.github.io/varietas/</url>
+  <url type="repository">https://github.com/HanielUlises/varietas</url>
+  <url type="bugtracker">https://github.com/HanielUlises/varietas/issues</url>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
+
+  <build_depend>pybind11_vendor</build_depend>
+  <depend>varietas_urdf</depend>
+  <depend>varietas_ik</depend>
+  <depend>urdf</depend>
+  <exec_depend>python3-numpy</exec_depend>
+
+  <test_depend>ament_cmake_pytest</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

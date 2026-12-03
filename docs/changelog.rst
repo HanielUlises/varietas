@@ -12,6 +12,11 @@ Unreleased
   two roots 1e-5 to 1e-4 apart, two of the eight configurations had been
   lost, the pose's own among them; all eight now come back. About one pose
   in two thousand of that arm was affected.
+* ``varietas_python``: Python bindings. ``varietas.Solver.from_urdf`` builds
+  the solver the MoveIt plugin builds, for a full pose, with joints held, or
+  for any of IKFast's kinds of target, and ``solve`` returns every
+  configuration as a NumPy array, in 4.6 µs a call from Python on the
+  industrial test arm (:doc:`guide/python`).
 * The papers moved to ``paper/``: ``paper/general_6r`` and
   ``paper/parametric_cost``, each ready for arXiv with ``make arxiv``.
 

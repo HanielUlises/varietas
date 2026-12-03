@@ -32,10 +32,14 @@ The packages
      - MoveIt kinematics plugin for arms of six revolute joints or more
        (:doc:`moveit`)
      - ``varietas_urdf``, ``moveit_core``
+   * - ``varietas_python``
+     - Python bindings: every configuration from a URDF, as a NumPy array
+       (:doc:`python`)
+     - ``varietas_urdf``, ``pybind11``
 
 ``varietas_core``, ``varietas_codegen``, ``varietas_kinematics`` and
 ``varietas_ik`` are **header-only interface targets**. Only ``varietas_urdf``,
-``varietas_demo`` and ``varietas_moveit`` require ROS.
+``varietas_demo``, ``varietas_moveit`` and ``varietas_python`` require ROS.
 
 Templated on the field
 ======================

@@ -1,0 +1,78 @@
+"""The bindings against the solvers they wrap: every configuration reaches
+its target, and the configuration that made it is among them."""
+
+import math
+import os
+import random
+
+import numpy as np
+import pytest
+
+import varietas
+
+DATA = os.environ.get('VARIETAS_TEST_DATA', os.path.join(os.path.dirname(__file__), '..', '..',
+                                                          'varietas_urdf', 'test', 'data'))
+
+
+def urdf(name):
+    with open(os.path.join(DATA, name)) as handle:
+        return handle.read()
+
+
+def wrapped(a):
+    return (a + math.pi) % (2.0 * math.pi) - math.pi
+
+
+def returns_its_own(solver, trials=200, seed=3):
+    rng = random.Random(seed)
+    n = len(solver.joint_names)
+    held = [solver.joint_names.index(f) for f in solver.free_joints]
+    for _ in range(trials):
+        q = [rng.uniform(-math.pi, math.pi) for _ in range(n)]
+        position, rotation = solver.forward(q)
+        found = solver.solve(position, rotation, free_values=[q[i] for i in held] or None)
+        assert found.shape[1] == n
+        assert any(max(abs(wrapped(a - b)) for a, b in zip(row, q)) < 1e-6 for row in found)
+        for row in found:
+            p, r = solver.forward(list(row))
+            assert np.max(np.abs(p - position)) < 1e-8
+            assert np.max(np.abs(r - rotation)) < 1e-8
+
+
+def test_an_industrial_arm_in_closed_form():
+    solver = varietas.Solver.from_urdf(urdf('industrial_6r.urdf'), 'base_link', 'flange')
+    assert len(solver.joint_names) == 6
+    assert 'closed form' in solver.description
+    returns_its_own(solver)
+
+
+def test_an_arm_of_the_universal_robots_shape():
+    solver = varietas.Solver.from_urdf(urdf('ur_style_6r.urdf'), 'base_link', 'tool0')
+    returns_its_own(solver)
+
+
+def test_seven_joints_with_one_held():
+    solver = varietas.Solver.from_urdf(urdf('lbr_iiwa14.urdf'), 'lbr_iiwa_link_0', 'lbr_iiwa_link_7')
+    assert len(solver.free_joints) == 1
+    returns_its_own(solver, trials=100)
+
+
+def test_a_position_on_three_joints():
+    solver = varietas.Solver.from_urdf(urdf('anthropomorphic_3r.urdf'), 'base_link', 'tool',
+                                       ik_type='Translation3D')
+    rng = random.Random(5)
+    for _ in range(100):
+        q = [rng.uniform(-math.pi, math.pi) for _ in range(3)]
+        position, _ = solver.forward(q)
+        found = solver.solve(position)
+        assert any(max(abs(wrapped(a - b)) for a, b in zip(row, q)) < 1e-6 for row in found)
+
+
+def test_the_sixteen_kinds_are_named():
+    assert len(varietas.ik_types()) == 16
+    assert 'TranslationDirection5D' in varietas.ik_types()
+
+
+def test_a_refusal_says_why():
+    with pytest.raises(ValueError, match='no joint named'):
+        varietas.Solver.from_urdf(urdf('industrial_6r.urdf'), 'base_link', 'flange', free_joints=['nope'])
