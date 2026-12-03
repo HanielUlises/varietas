@@ -92,6 +92,10 @@ if(BUILD_TESTING)
   target_link_libraries(test_parallel ${PROJECT_NAME})
   target_include_directories(test_parallel PRIVATE test)
 
+  ament_add_gtest(test_families test/test_families.cpp TIMEOUT 300)
+  target_link_libraries(test_families ${PROJECT_NAME})
+  target_include_directories(test_families PRIVATE test)
+
   # IKFast's kinds of target, every one.
   ament_add_gtest(test_ik_types test/test_ik_types.cpp TIMEOUT 900)
   target_link_libraries(test_ik_types ${PROJECT_NAME})

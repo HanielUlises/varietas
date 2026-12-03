@@ -76,3 +76,20 @@ def test_the_sixteen_kinds_are_named():
 def test_a_refusal_says_why():
     with pytest.raises(ValueError, match='no joint named'):
         varietas.Solver.from_urdf(urdf('industrial_6r.urdf'), 'base_link', 'flange', free_joints=['nope'])
+
+
+def test_a_singular_wrist_is_a_family():
+    solver = varietas.Solver.from_urdf(urdf('industrial_6r.urdf'), 'base_link', 'flange')
+    q = [0.4, -0.3, 0.7, 1.1, 0.0, -0.6]   # the wrist's middle joint at zero
+    position, rotation = solver.forward(q)
+    own = [row for row in solver.solve(position, rotation)
+           if solver.families(list(row))]
+    assert own, "the pose's own branch lies on a family"
+    a, b, sign = solver.families(list(own[0]))[0]
+    i, j = solver.joint_names.index(a), solver.joint_names.index(b)
+    moved = list(own[0])
+    moved[i] += 0.8
+    moved[j] -= sign * 0.8
+    p, r = solver.forward(moved)
+    assert np.max(np.abs(p - position)) < 1e-9 and np.max(np.abs(r - rotation)) < 1e-9
+    assert solver.families([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]) == []

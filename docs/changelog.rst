@@ -17,6 +17,11 @@ Unreleased
   for any of IKFast's kinds of target, and ``solve`` returns every
   configuration as a NumPy array, in 4.6 µs a call from Python on the
   industrial test arm (:doc:`guide/python`).
+* Families at a singular pose: ``varietas::ik::coincident_axes`` (and
+  ``Solver.families`` in Python) names the pairs of joints whose axes lie on
+  one line at a configuration, along which the configurations reaching the
+  pose form a family of one parameter, as IKFast reports with a free
+  parameter (:doc:`guide/python`).
 * MoveIt plugin: of the joints an arm of seven or more could hold, sliding
   joints first and the first choice whose six take a closed form, decided
   from the geometry (``redundant_detail::closed_when_held``); and where the

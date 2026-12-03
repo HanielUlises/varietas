@@ -59,6 +59,28 @@ have one. Each query passes what its kind reads: ``position``, ``rotation``,
 The direction's entries are read as their shortest decimals and made exact, so
 ``(0.6, 0.8, 0)`` is the unit vector :math:`(3/5, 4/5, 0)`.
 
+Families at a singular pose
+===========================
+
+Where two revolute joints' axes lie on one line, as a wrist's first and last
+do with its middle joint at zero, the configurations reaching the pose form a
+family of one parameter: turning one joint by :math:`t` and the other by
+:math:`-t` leaves the tool where it is. IKFast reports such a solution with a
+free parameter; the solvers here return points of the family, and
+``families`` names the family a configuration lies on, as
+``(joint_a, joint_b, sign)``, moving ``joint_a`` by :math:`t` and ``joint_b``
+by :math:`-\mathrm{sign}\,t`. Two sliding joints along parallel axes form one
+the same way.
+
+.. code-block:: python
+
+   for row in solver.solve(position, rotation):
+       for a, b, sign in solver.families(list(row)):
+           print(f"{a} + {sign} * {b} is fixed; the rest is free")
+
+In C++ the same is ``varietas::ik::coincident_axes(arm, q)``, in
+``varietas/ik/families.hpp``.
+
 Building
 ========
 

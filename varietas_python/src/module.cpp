@@ -17,6 +17,7 @@
 #include <urdf/model.h>
 
 #include "varietas/codegen/rational.hpp"
+#include "varietas/ik/families.hpp"
 #include "varietas/ik/ik_types.hpp"
 #include "varietas/ik/redundant.hpp"
 #include "varietas/ik/six_joint_solver.hpp"
@@ -227,6 +228,20 @@ class solver {
     return py::make_tuple(position, rotation);
   }
 
+  // The families of configurations q lies on at a singular pose: pairs of
+  // joints whose axes lie on one line, (first, second, sign), moving q_first
+  // by t and q_second by -sign * t leaving the pose where it is.
+  std::vector<py::tuple> families(const std::vector<double>& q, double tolerance) const {
+    if (q.size() != names_.size()) {
+      throw py::value_error("the arm has " + std::to_string(names_.size()) + " joints");
+    }
+    std::vector<py::tuple> out;
+    for (const auto& f : varietas::ik::coincident_axes(robot_, q, tolerance)) {
+      out.push_back(py::make_tuple(names_[f.first], names_[f.second], f.sign));
+    }
+    return out;
+  }
+
   std::vector<std::string> joint_names() const { return names_; }
   std::vector<std::string> free_joints() const {
     std::vector<std::string> out;
@@ -274,6 +289,10 @@ PYBIND11_MODULE(_varietas, m) {
            "Every configuration reaching the target, a (k, n) array in the order of joint_names. "
            "A full pose takes position and rotation; the other kinds take what they need.")
       .def("forward", &solver::forward, py::arg("q"), "The tool's pose at q: (position, rotation).")
+      .def("families", &solver::families, py::arg("q"), py::arg("tolerance") = 1e-7,
+           "At a singular pose, the families of configurations q lies on: (joint_a, joint_b, sign) for "
+           "each pair of joints whose axes lie on one line; moving joint_a by t and joint_b by "
+           "-sign * t leaves the pose where it is, as IKFast's free parameter does.")
       .def_property_readonly("joint_names", &solver::joint_names)
       .def_property_readonly("free_joints", &solver::free_joints)
       .def_property_readonly("description", &solver::description)
