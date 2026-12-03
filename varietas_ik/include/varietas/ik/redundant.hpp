@@ -282,8 +282,7 @@ class redundant_solver {
   std::string description() const {
     return six_     ? "held joints at the ends, the six between " + six_->description()
            : held_.closed != 0
-               ? std::string(held_.closed == 1 ? "closed form for a shoulder pair and a wrist"
-                                               : "closed form for two parallel axes and a wrist") +
+               ? closed_shape_name(static_cast<six_r_kernel::closed_shape>(held_.closed)) +
                      (held_.closed_reversed ? ", taken from the tool" : "")
                      : std::string("solved by elimination with the free joints held");
   }

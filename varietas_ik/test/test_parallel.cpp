@@ -155,11 +155,12 @@ TEST(Parallel, ASphericalShoulderSplitFromTheTool) {
 // Any three turns before a spherical wrist, by Pieper's quartic, against the
 // elimination: the arm itself, its first pair parallel, and the general arm
 // taken from its tool, a spherical shoulder before three turns.
-void the_quartic_agrees(const varietas::chain<varietas::rational>& robot, bool from_tool) {
+void the_quartic_agrees(const varietas::chain<varietas::rational>& robot, bool from_tool,
+                        kernel::closed_shape shape = kernel::closed_shape::general_arm) {
   std::string why;
   const auto six = varietas::ik::six_joint_solver::build(robot, &why);
   ASSERT_TRUE(six) << why;
-  EXPECT_EQ(six->closed_form(), kernel::closed_shape::general_arm) << robot.name();
+  EXPECT_EQ(six->closed_form(), shape) << robot.name();
   EXPECT_EQ(six->from_tool(), from_tool);
   const auto elimination = varietas::ik::general_6r_solver::build(robot, &why);
   ASSERT_TRUE(elimination) << why;
@@ -171,8 +172,8 @@ void the_quartic_agrees(const varietas::chain<varietas::rational>& robot, bool f
   std::vector<double> times;
   for (int trial = 0; trial < 2000; ++trial) {
     std::vector<double> q(6);
-    for (double& v : q) {
-      v = angle(random);
+    for (std::size_t i = 0; i < 6; ++i) {
+      q[i] = arm.joints()[i].type == varietas::joint_type::prismatic ? 0.3 * angle(random) / pi : angle(random);
     }
     const auto t = varietas::forward_kinematics(arm, q);
     double p[3], r[9];
@@ -213,6 +214,12 @@ TEST(Parallel, AnyThreeTurnsBeforeAWristByTheQuartic) {
 
 TEST(Parallel, AParallelFirstPairBeforeAWristByTheQuartic) {
   the_quartic_agrees(varietas_test::parallel_first_pair_and_wrist(), false);
+}
+
+// A slide along the axis the first turn is about, as the PR2's torso is to
+// its shoulder's pan, before a turn and a wrist.
+TEST(Parallel, ASlideAlongTheFirstTurnsAxisBeforeATurnAndAWrist) {
+  the_quartic_agrees(varietas_test::slide_pan_and_wrist(), false, kernel::closed_shape::slide_pair);
 }
 
 TEST(Parallel, AShoulderBeforeAnyThreeTurnsByTheQuarticFromTheTool) {

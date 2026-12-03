@@ -364,6 +364,18 @@ inline std::string emit_ik(const ik_solver& solver, const chain<rational>& robot
           << "    s.ends.reversed = " << (ts.ends.reversed ? "true" : "false") << ";\n"
           << "    s.ends.frame = " << k << "::zero_frame(s.ends.arm);\n";
     }
+    if (ts.level) {
+      // The closed form for three parallel axes tried first.
+      const auto& pa = ts.parallel;
+      out << detail::data_statements(pa.arm, "s.parallel.arm") << "    s.level = true;\n"
+          << "    s.parallel.reversed = " << (pa.reversed ? "true" : "false") << ";\n"
+          << "    s.parallel.n = " << detail::double_array(pa.n) << ";\n"
+          << "    s.parallel.c5 = " << detail::double_array(pa.c5) << ";\n"
+          << "    s.parallel.c6 = " << detail::double_array(pa.c6) << ";\n"
+          << "    s.parallel.kappa = " << detail::double_literal(pa.kappa) << ";\n"
+          << "    s.parallel.sign4 = " << detail::double_literal(pa.sign4) << ";\n"
+          << "    s.parallel.meets = " << (pa.meets ? "true" : "false") << ";\n";
+    }
   } else if (ts.route == 1) {
     out << detail::held_statements(ts.held, "s.held");
   } else {

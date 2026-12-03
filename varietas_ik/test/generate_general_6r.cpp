@@ -103,10 +103,10 @@ bool write_closed_typed(const varietas::chain<varietas::rational>& robot, variet
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 8) {
+  if (argc != 9) {
     std::fprintf(stderr,
                  "usage: %s <general header> <ur header> <iiwa header> <five header> <panda header>"
-                 " <translation header> <scara header>\n",
+                 " <translation header> <scara header> <youbot header>\n",
                  argv[0]);
     return 2;
   }
@@ -120,7 +120,10 @@ int main(int argc, char** argv) {
                                     varietas::vector3<varietas::rational>::unit(2), "translation_ik", argv[6]) &&
                  write_closed_typed(ik_type_targets::scara({0, 1, 2}),
                                     varietas::ik::ik_type::translation_x_axis_angle_z_norm4d,
-                                    varietas::vector3<varietas::rational>::unit(0), "scara_ik", argv[7])
+                                    varietas::vector3<varietas::rational>::unit(0), "scara_ik", argv[7]) &&
+                 write_closed_typed(varietas_test::yaw_three_pitches_and_roll(),
+                                    varietas::ik::ik_type::translation_direction5d,
+                                    varietas::vector3<varietas::rational>::unit(2), "youbot_shape_ik", argv[8])
              ? 0
              : 1;
 }

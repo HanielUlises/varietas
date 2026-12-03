@@ -5,6 +5,7 @@
 
 #include "scara_4d_ik.hpp"
 #include "translation_3d_ik.hpp"
+#include "youbot_shape_5d_ik.hpp"
 
 #include <cstring>
 #include <random>
@@ -64,6 +65,12 @@ TEST(GeneratedTyped, IsTheSolverInProcessForAScaraAsAPlanarArm) {
   typed_header_is_the_solver<varietas_generated::scara_ik>(
       ik_type_targets::scara({0, 1, 2}), varietas::ik::ik_type::translation_x_axis_angle_z_norm4d,
       varietas::vector3<varietas::rational>::unit(0));
+}
+
+TEST(GeneratedTyped, IsTheSolverInProcessForAYoubotShapeByTheParallelForm) {
+  typed_header_is_the_solver<varietas_generated::youbot_shape_ik>(
+      varietas_test::yaw_three_pitches_and_roll(), varietas::ik::ik_type::translation_direction5d,
+      varietas::vector3<varietas::rational>::unit(2));
 }
 
 }  // namespace

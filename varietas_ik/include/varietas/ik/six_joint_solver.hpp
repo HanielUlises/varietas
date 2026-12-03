@@ -58,11 +58,7 @@ class six_joint_solver {
   // For logs: which route, and for the wrist, how its arm was solved.
   std::string description() const {
     if (closed_ != six_r_kernel::closed_shape::none) {
-      return std::string(closed_ == six_r_kernel::closed_shape::shoulder_pair
-                             ? "closed form for a shoulder pair and a wrist"
-                         : closed_ == six_r_kernel::closed_shape::parallel_pair
-                             ? "closed form for two parallel axes and a wrist"
-                             : "closed form for three turns and a wrist, by a quartic") +
+      return closed_shape_name(closed_) +
              (from_tool_ ? ", taken from the tool" : "");
     }
     if (route_ == route::wrist) {
@@ -145,10 +141,12 @@ class six_joint_solver {
     s.arm_ = kernel_arm(folded);
     // A spherical wrist or shoulder with a shoulder pair or two parallel axes
     // before it: a closed form in the kernel, nothing to build.
-    if (revolute) {
+    {
+      // A slide first, along the first turn's axis, is a shape too; taken
+      // from the tool only an arm of turns is tried.
       using shape = six_r_kernel::closed_shape;
       s.closed_ = closed_shape_of(folded);
-      if (s.closed_ == shape::none) {
+      if (s.closed_ == shape::none && revolute) {
         s.closed_ = closed_shape_of(parallel_detail::reversed(folded));
         s.from_tool_ = s.closed_ != shape::none;
       }

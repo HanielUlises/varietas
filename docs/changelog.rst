@@ -7,6 +7,17 @@ Unreleased
 
 .. rubric:: Every kind of target, against IKFast
 
+* Closed forms from the arms OpenRAVE ships: ``closed_shape::slide_pair``, a
+  slide along the first turn's axis before a turn and a wrist, as the PR2's
+  arm on its torso is, 4.6 µs from 111; the closed form for three parallel
+  axes in the typed route, and with a fifth and sixth axis that do not meet,
+  its first and fifth joints solved together by a quartic, so the youBot
+  and the Katana take 9.5 and 7.3 µs for TranslationDirection5D, from 106
+  and 83; Lookat3D on two turns, the target in front as IKFast has it, 0.6 µs
+  on the PR2's and HIRO-NX's heads, from 118.
+* ``varietas_demo``'s ``every_configuration`` draws every configuration of the
+  PUMA 560 at a moving target (``docs/figures/every_configuration.gif``).
+
 * ``closed_shape::general_arm``: any three turns before a spherical wrist, or
   after a spherical shoulder, are placed by Pieper's quartic, written without
   Denavit and Hartenberg's parameters, in 5 to 9 µs a pose, the elimination's

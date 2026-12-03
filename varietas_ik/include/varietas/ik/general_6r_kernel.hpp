@@ -1224,10 +1224,13 @@ struct zero_frame {
   // Newton's steps and kept if they reach the pose.
   void finish(const data& d, const motion& target, const vector3& c, const vector3& centre,
               double q0, double q1, double q2, double* out, int& written, int capacity) const {
-    const matrix3 r0 = rotation_about(w[0], std::cos(q0), std::sin(q0));
+    // A first joint that slides moves the rest along its axis by q0.
+    const bool slide = d.prismatic[0];
+    const matrix3 r0 = slide ? matrix3(matrix3::Identity()) : rotation_about(w[0], std::cos(q0), std::sin(q0));
     const matrix3 r1 = rotation_about(w[1], std::cos(q1), std::sin(q1));
     const matrix3 r2 = rotation_about(w[2], std::cos(q2), std::sin(q2));
-    const vector3 placed = p[0] + r0 * (p[1] - p[0] + r1 * (p[2] - p[1] + r2 * (c - p[2])));
+    const vector3 placed = slide ? vector3(q0 * w[0] + p[1] + r1 * (p[2] - p[1] + r2 * (c - p[2])))
+                                 : vector3(p[0] + r0 * (p[1] - p[0] + r1 * (p[2] - p[1] + r2 * (c - p[2]))));
     const bool placed_well = (placed - centre).norm() <= 1e-3 * tolerance;
     const matrix3 rest = (r0 * r1 * r2).transpose() * target.r * home.r.transpose();
     double wrist[4];
@@ -1540,10 +1543,61 @@ inline int solve_wrist_general(const data& d, const zero_frame& z, const double*
   return written;
 }
 
+// --- A slide along the first turn's axis, a second turn and a wrist -------
+//
+// The PR2's arm on its torso, with its shoulder lift and upper arm roll held:
+// a slide along the axis the first turn is about, so that neither moves the
+// wrist centre's distance from that axis, which the second turn alone must
+// give it. With h the second turn's image of C, from a point of the first
+// axis, |h across w1|^2 is of degree two in its cosine and sine: four
+// solutions at most. The first turn takes h across the axis to W across it,
+// the slide makes up the height, and the wrist is as before. Eight at most.
+inline int solve_slide_wrist(const data& d, const zero_frame& z, const double* position,
+                             const double* rotation, double* out, int capacity) {
+  const auto& w = z.w;
+  const auto& p = z.p;
+  const vector3& c = z.c;
+  const motion target = target_of(position, rotation);
+  const vector3 centre = z.centre_at(target, c);
+  const vector3 &u = w[0], &w1 = w[1], &w2 = w[2];
+  const vector3 a1 = p[1];
+  const vector3 x = c - p[2];
+  const double x_along = w2.dot(x);
+  const vector3 hc = x - x_along * w2, hs = w2.cross(x), h0 = p[2] - a1 + x_along * w2;
+  const vector3 hh(h0.dot(h0) + hc.dot(hc), 2.0 * h0.dot(hc), 2.0 * h0.dot(hs));  // |h|^2
+  const vector3 k(w1.dot(h0), w1.dot(hc), w1.dot(hs));                              // w1 . h
+  const vector3 g = centre - a1;
+  const vector3 ga = g - w1 * w1.dot(g);
+  matrix3 form = -(k * k.transpose());
+  form(0, 0) += hh[0] - ga.squaredNorm();
+  form(0, 1) += 0.5 * hh[1];
+  form(1, 0) += 0.5 * hh[1];
+  form(0, 2) += 0.5 * hh[2];
+  form(2, 0) += 0.5 * hh[2];
+  double q2s[4];
+  const int n2 = trig_quadratic_roots(form, q2s);
+  int written = 0;
+  for (int i = 0; i < n2 && written < capacity; ++i) {
+    const vector3 h = h0 + std::cos(q2s[i]) * hc + std::sin(q2s[i]) * hs;
+    const vector3 ha = h - w1 * w1.dot(h);
+    const double q1 = std::atan2(w1.dot(ha.cross(ga)), ha.dot(ga));
+    // w1 is along u, either way: the first turn keeps the part along u.
+    const double q0 = u.dot(g - h);
+    z.finish(d, target, c, centre, q0, q1, q2s[i], out, written, capacity);
+  }
+  return written;
+}
+
 // The closed forms by shape, the arm itself or, with `reversed`, the arm
 // taken from its tool, which reaches the inverse pose at the same angles in
 // the reverse order.
-enum class closed_shape : int { none = 0, shoulder_pair = 1, parallel_pair = 2, general_arm = 3 };
+enum class closed_shape : int {
+  none = 0,
+  shoulder_pair = 1,
+  parallel_pair = 2,
+  general_arm = 3,
+  slide_pair = 4,
+};
 
 // The arm taken from its tool, its geometry alone written into `r`.
 inline void reverse_geometry(const data& d, data& r) {
@@ -1611,6 +1665,8 @@ inline int solve_closed(const closed_arm& a, const double* position, const doubl
                     ? solve_wrist_parallel(a.arm, a.frame, position, rotation, out, capacity)
                 : a.shape == closed_shape::general_arm
                     ? solve_wrist_general(a.arm, a.frame, position, rotation, out, capacity)
+                : a.shape == closed_shape::slide_pair
+                    ? solve_slide_wrist(a.arm, a.frame, position, rotation, out, capacity)
                     : 0;
   for (int k = 0; a.reversed && k < n; ++k) {
     std::reverse(out + 6 * k, out + 6 * k + 6);
@@ -1837,6 +1893,10 @@ struct parallel_arm {
   std::array<double, 3> c6{};   // C in the frame after the sixth joint's placement
   double kappa = 0.0;           // the component of C along n in the frame after joint 1
   double sign4 = 1.0;           // n is sign4 times the fourth axis, seen after the fourth joint
+  // Whether the fifth and sixth axes meet at C. Where they do not, C is the
+  // point of the sixth nearest the fifth, kappa is taken with the fifth joint
+  // at zero, and the first and fifth joints are solved together.
+  bool meets = true;
 };
 
 inline int solve_parallel(const parallel_arm& pa, const double* position, const double* rotation,
@@ -1886,28 +1946,60 @@ inline int solve_parallel(const parallel_arm& pa, const double* position, const 
   const vector3 c_world = to_six.r * c6 + to_six.t;
   const vector3 a6_world = to_six.r * a[5];  // the sixth axis does not turn itself
 
-  // The first joint: (R1(q1) n) . v = kappa, v = O1^T (C - o1).
+  // The first joint: (R1(q1) n) . v = kappa, v = O1^T (C - o1); and the fifth:
+  // n . d6 = (O5^T s a4) . Rot(a5, q5) (O6 a6), d6 the sixth axis after joint 1.
   const vector3 v = o[0].r.transpose() * (c_world - o[0].t);
+  const vector3 v6 = o[0].r.transpose() * a6_world;
   const double na = n.dot(a[0]);
-  double q1s[2];
-  const int n1 = trig((n - na * a[0]).dot(v), a[0].cross(n).dot(v), pa.kappa - na * a[0].dot(v), q1s);
+  const vector3 u = o[4].r.transpose() * (pa.sign4 * a[3]);
+  const vector3 w6 = o[5].r * a[5];
+  const double aw = a[4].dot(w6);
+  std::array<std::pair<double, double>, 8> pairs;
+  int n15 = 0;
+  if (pa.meets) {
+    double q1s[2];
+    const int n1 = trig((n - na * a[0]).dot(v), a[0].cross(n).dot(v), pa.kappa - na * a[0].dot(v), q1s);
+    for (int i1 = 0; i1 < n1; ++i1) {
+      const vector3 d6 = turn(a[0], q1s[i1]).transpose() * v6;
+      double q5s[2];
+      const int n5 = trig(u.dot(w6 - aw * a[4]), u.dot(a[4].cross(w6)), n.dot(d6) - aw * u.dot(a[4]), q5s);
+      for (int i5 = 0; i5 < n5; ++i5) {
+        pairs[n15++] = {q1s[i1], q5s[i5]};
+      }
+    }
+  } else {
+    // C turns with the fifth joint, so both equations hold the first and the
+    // fifth: each is a cos q1 + b sin q1 + c on the left and of degree one in
+    // the fifth's cosine and sine on the right. Solved for (cos q1, sin q1),
+    // which must have length one, they leave an equation of degree two in the
+    // fifth: four solutions at most.
+    const double ac = a[4].dot(c5);
+    const double a1 = (n - na * a[0]).dot(v6), b1 = a[0].cross(n).dot(v6), k1 = na * a[0].dot(v6);
+    const double a2 = (n - na * a[0]).dot(v), b2 = a[0].cross(n).dot(v), k2 = na * a[0].dot(v);
+    const vector3 r1(aw * u.dot(a[4]) - k1, u.dot(w6 - aw * a[4]), u.dot(a[4].cross(w6)));
+    const vector3 r2(pa.kappa - u.dot(c5) + ac * u.dot(a[4]) - k2, u.dot(c5 - ac * a[4]), u.dot(a[4].cross(c5)));
+    const double det = a1 * b2 - a2 * b1;
+    if (std::abs(det) > 1e-12) {
+      const vector3 cx = b2 * r1 - b1 * r2, sx = a1 * r2 - a2 * r1;  // det times (cos q1, sin q1)
+      matrix3 form = cx * cx.transpose() + sx * sx.transpose();
+      form(0, 0) -= det * det;
+      double q5s[4];
+      const int n5 = trig_quadratic_roots(form, q5s);
+      for (int i5 = 0; i5 < n5; ++i5) {
+        const vector3 e(1.0, std::cos(q5s[i5]), std::sin(q5s[i5]));
+        pairs[n15++] = {std::atan2(sx.dot(e) / det, cx.dot(e) / det), q5s[i5]};
+      }
+    }
+  }
 
   int written = 0;
-  for (int i1 = 0; i1 < n1; ++i1) {
-    const double q1 = q1s[i1];
+  for (int i15 = 0; i15 < n15; ++i15) {
+    const double q1 = pairs[i15].first;
     const motion f1 = o[0] * motion{turn(a[0], q1), vector3::Zero()};
     const motion w = f1.inverse() * target;          // M O5 R5 O6 R6 Tool
     const vector3 c1 = f1.inverse().r * (c_world - f1.t);
-    const vector3 d6 = f1.r.transpose() * a6_world;  // the sixth axis after joint 1
-
-    // The fifth: n . d6 = (O5^T s a4) . Rot(a5, q5) (O6 a6).
-    const vector3 u = o[4].r.transpose() * (pa.sign4 * a[3]);
-    const vector3 w6 = o[5].r * a[5];
-    const double aw = a[4].dot(w6);
-    double q5s[2];
-    const int n5 = trig(u.dot(w6 - aw * a[4]), u.dot(a[4].cross(w6)), n.dot(d6) - aw * u.dot(a[4]), q5s);
-    for (int i5 = 0; i5 < n5; ++i5) {
-      const double q5 = q5s[i5];
+    {
+      const double q5 = pairs[i15].second;
       // The sixth: Rot(a6, q6) y = x.
       const matrix3 r5 = turn(a[4], q5);
       const vector3 x = o[5].r.transpose() * r5.transpose() * o[4].r.transpose() * (pa.sign4 * a[3]);
@@ -1917,7 +2009,7 @@ inline int solve_parallel(const parallel_arm& pa, const double* position, const 
       const auto placed = [&](double q6, matrix3& rm) {
         const matrix3 after = o[4].r * r5 * o[5].r * turn(a[5], q6) * tool.r;
         rm = w.r * after.transpose();
-        const vector3 tm = c1 - rm * (o[4].t + o[4].r * c5);
+        const vector3 tm = c1 - rm * (o[4].t + o[4].r * (r5 * c5));
         return vector3(o[1].r.transpose() * (tm - o[1].t));
       };
       // The planar arm: Rot(a2, q2) X(q3) = Y, X(q3) = o3 + O3 Rot(a3, q3) o4,
@@ -2337,6 +2429,11 @@ struct typed_solver {
   // its elimination: three joints and a virtual wrist, for a position.
   int closed = 0;
   closed_arm ends;
+  // On route 0 with no closed form, the closed form for three parallel axes
+  // the padded arm may admit, as a five-joint arm of the Katana's shape
+  // asked for a position and a direction does.
+  bool level = false;
+  parallel_arm parallel;
   // A planar arm or a SCARA, tried before anything padded.
   planar_arm flat;
   // Lookat3D on two revolute joints, in closed form before anything padded.
@@ -2846,6 +2943,7 @@ inline int solve_typed(const typed_solver& ts, const ik_target& t, const double*
   std::array<double, room * max_joints> all{};
   const int found = ts.route != 0 ? solve_held(ts.held, held.data(), position, rotation, all.data(), room)
                     : ts.closed != 0 ? solve_closed(ts.ends, position, rotation, all.data(), room)
+                    : ts.level       ? solve_parallel(ts.parallel, position, rotation, all.data(), room)
                                      : solve(ts.six, position, rotation, all.data(), room);
   const int n = ts.real.joints;
   int written = 0;

@@ -31,8 +31,13 @@ inline vector3<rational> cross(const vector3<rational>& a, const vector3<rationa
                            a[0] * b[1] - a[1] * b[0]);
 }
 
-// The constants for the arm, or nothing if it does not have the shape.
-inline std::optional<six_r_kernel::parallel_arm> shape(const chain<rational>& arm, bool reversed) {
+// The constants for the arm, or nothing if it does not have the shape. With
+// `offset`, a fifth and sixth axis that do not meet are taken too, C then the
+// point of the sixth nearest the fifth: the closed form solves the first and
+// fifth joints together, and a target where they are degenerate finds
+// nothing, so this is for a caller with a route behind it.
+inline std::optional<six_r_kernel::parallel_arm> shape(const chain<rational>& arm, bool reversed,
+                                                       bool offset = false) {
   if (arm.joints().size() != 6) {
     return std::nullopt;
   }
@@ -60,12 +65,18 @@ inline std::optional<six_r_kernel::parallel_arm> shape(const chain<rational>& ar
   const vector3<rational> p4 = frame[4].translation(), p5 = frame[5].translation();
   const vector3<rational> normal = cross(w[4], w[5]);
   const rational s = dot(cross(p5 - p4, w[5]), normal) / dot(normal, normal);
-  const vector3<rational> c = p4 + s * w[4];
-  if (!cross(c - p5, w[5]).is_zero()) {
-    return std::nullopt;
+  vector3<rational> c = p4 + s * w[4];
+  const bool meets = cross(c - p5, w[5]).is_zero();
+  if (!meets) {
+    if (!offset) {
+      return std::nullopt;
+    }
+    const rational t = dot(cross(p5 - p4, w[4]), normal) / dot(normal, normal);
+    c = p5 + t * w[5];
   }
   six_r_kernel::parallel_arm pa;
   pa.reversed = reversed;
+  pa.meets = meets;
   const auto in_frame = [](const rigid_transform<rational>& f, const vector3<rational>& point) {
     return f.inverse().apply(point);
   };
@@ -98,11 +109,11 @@ inline chain<rational> reversed(const chain<rational>& folded) {
 
 }  // namespace parallel_detail
 
-// The closed form with a spherical wrist that six revolute joints admit,
-// taken as they are: their last three axes meeting, and either their first
-// two meeting with the third through neither point, or their second and third
-// parallel and distinct, across the first, with the wrist centre off the
-// third. Exact, at the zero configuration.
+// The closed form with a spherical wrist that six joints admit, taken as
+// they are: their last three axes meeting, and before them a shoulder pair,
+// two parallel axes across the first, any other three turns, or a slide
+// along the first turn's axis and a second turn. Exact, at the zero
+// configuration.
 inline six_r_kernel::closed_shape closed_shape_of(const chain<rational>& six) {
   using parallel_detail::cross;
   using parallel_detail::dot;
@@ -112,14 +123,18 @@ inline six_r_kernel::closed_shape closed_shape_of(const chain<rational>& six) {
   }
   std::vector<vector3<rational>> w, p;
   rigid_transform<rational> f = rigid_transform<rational>::identity();
-  for (const auto& j : six.joints()) {
-    if (j.type != joint_type::revolute) {
+  // A slide may come first, along the first turn's axis; every other joint
+  // turns.
+  for (std::size_t i = 0; i < 6; ++i) {
+    const auto& j = six.joints()[i];
+    if (j.type != joint_type::revolute && !(i == 0 && j.type == joint_type::prismatic)) {
       return shape::none;
     }
     f = f * j.origin;
     w.push_back(f.rotation() * j.axis);
     p.push_back(f.translation());
   }
+  const bool slides = six.joints()[0].type == joint_type::prismatic;
   // Where axes i and j meet, if they do and are not parallel.
   const auto meet = [&](std::size_t i, std::size_t j) -> std::optional<vector3<rational>> {
     const auto n = cross(w[i], w[j]);
@@ -132,6 +147,13 @@ inline six_r_kernel::closed_shape closed_shape_of(const chain<rational>& six) {
   const auto c = meet(3, 4), c5 = meet(4, 5);
   if (!c || !c5 || *c != *c5 || cross(*c - p[2], w[2]).is_zero()) {
     return shape::none;
+  }
+  if (slides) {
+    // The slide along the first turn's axis, and the second turn's axis not
+    // that one, or it would not move the centre's distance from it.
+    const bool along = cross(w[0], w[1]).is_zero();
+    const bool same_axis = cross(w[1], w[2]).is_zero() && cross(p[2] - p[1], w[1]).is_zero();
+    return along && !same_axis ? shape::slide_pair : shape::none;
   }
   if (const auto s = meet(0, 1); s && !cross(*s - p[2], w[2]).is_zero()) {
     return shape::shoulder_pair;
@@ -152,16 +174,29 @@ inline six_r_kernel::closed_shape closed_shape_of(const chain<rational>& six) {
   return shape::none;
 }
 
+// What a closed shape is, for logs and descriptions.
+inline std::string closed_shape_name(six_r_kernel::closed_shape shape) {
+  using s = six_r_kernel::closed_shape;
+  switch (shape) {
+    case s::shoulder_pair: return "closed form for a shoulder pair and a wrist";
+    case s::parallel_pair: return "closed form for two parallel axes and a wrist";
+    case s::general_arm: return "closed form for three turns and a wrist, by a quartic";
+    case s::slide_pair: return "closed form for a slide along a turn's axis, a turn and a wrist";
+    default: return "no closed form";
+  }
+}
+
 // The closed form's constants for the arm, either way round, or nothing.
-inline std::optional<six_r_kernel::parallel_arm> parallel_form(const chain<rational>& robot) {
+inline std::optional<six_r_kernel::parallel_arm> parallel_form(const chain<rational>& robot,
+                                                               bool offset = false) {
   const chain<rational> folded = robot.fold_fixed_joints();
   if (folded.joints().size() != 6) {
     return std::nullopt;
   }
-  if (auto forward = parallel_detail::shape(folded, false)) {
+  if (auto forward = parallel_detail::shape(folded, false, offset)) {
     return forward;
   }
-  return parallel_detail::shape(parallel_detail::reversed(folded), true);
+  return parallel_detail::shape(parallel_detail::reversed(folded), true, offset);
 }
 
 }  // namespace ik

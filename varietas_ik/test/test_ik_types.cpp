@@ -119,6 +119,21 @@ TEST(IkTypes, TakesTheClosedFormsTheArmAdmits) {
   EXPECT_EQ(build(ik_type::translation_x_axis_angle4d, first(g, 4), z_dir)->kernel().flat.turns, 0);
 }
 
+// A five-joint arm of the youBot's shape, its tool a millimetre off its roll,
+// asked for a position and a direction: three parallel axes whose fifth and
+// sixth do not meet, solved in closed form for the first and fifth joints
+// together.
+TEST(IkTypes, TranslationDirection5DOnAYoubotShapeByTheParallelForm) {
+  varietas::ik::ik_type_options o;
+  std::string why;
+  const auto robot = varietas_test::yaw_three_pitches_and_roll();
+  const auto s = varietas::ik::ik_solver::build(robot, ik_type::translation_direction5d, &why, o);
+  ASSERT_TRUE(s) << why;
+  EXPECT_TRUE(s->kernel().level);
+  EXPECT_FALSE(s->kernel().parallel.meets);
+  solves(ik_type::translation_direction5d, robot, z_dir);
+}
+
 TEST(IkTypes, RefusesAnArmWithTheWrongNumberOfJoints) {
   std::string why;
   EXPECT_FALSE(varietas::ik::ik_solver::build(varietas_test::general_six(), ik_type::translation_direction5d, &why));

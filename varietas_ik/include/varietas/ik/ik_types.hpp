@@ -559,6 +559,9 @@ class ik_solver {
         if (shape != k::closed_shape::none) {
           ts.closed = static_cast<int>(shape);
           ts.ends = k::make_closed(kernel_arm(padded_arm), shape, reversed);
+        } else if (auto level = parallel_form(padded_arm, true)) {
+          ts.level = true;
+          ts.parallel = *level;
         }
       }
     } else {

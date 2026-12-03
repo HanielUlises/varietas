@@ -290,6 +290,43 @@ inline chain<rational> parallel_first_pair_and_wrist() {
   return wrist_on(three, "parallel_first_pair_wrist");
 }
 
+// The PR2's arm on its torso with its shoulder lift and upper arm roll held,
+// in round numbers: a slide up the axis the shoulder pans about, an elbow
+// offset from it, and a spherical wrist. Its closed form takes the slide.
+inline chain<rational> slide_pan_and_wrist() {
+  const auto r = [](long n, long d) { return varietas::make_rational(n, d); };
+  const auto I = rigid_transform<rational>::identity();
+  chain<rational> robot("slide_pan_wrist");
+  robot.add_joint(prismatic_joint<rational>("torso", vector3<rational>::unit(2), at(r(-1, 20), nil(), r(3, 4))));
+  robot.add_joint(revolute_joint<rational>("pan", vector3<rational>::unit(2), at(r(1, 20), r(-1, 5), nil())));
+  robot.add_joint(revolute_joint<rational>("elbow", vector3<rational>::unit(1), at(r(2, 5), nil(), r(1, 10))));
+  robot.add_joint(revolute_joint<rational>("roll", vector3<rational>::unit(0), at(r(1, 3), nil(), nil())));
+  robot.add_joint(revolute_joint<rational>("flex", vector3<rational>::unit(1), I));
+  robot.add_joint(revolute_joint<rational>("twist", vector3<rational>::unit(0), I));
+  robot.set_tool(at(r(1, 10), nil(), nil()));
+  return robot;
+}
+
+// A five-joint arm of the youBot's shape: a base about z, three parallel
+// axes across it, a roll about the last link, and a tool a millimetre off the
+// roll's axis pointing across it. Asked for a position and a direction, its
+// padded six have three parallel axes and a fifth and sixth that do not meet.
+inline chain<rational> yaw_three_pitches_and_roll() {
+  const auto r = [](long n, long d) { return varietas::make_rational(n, d); };
+  chain<rational> robot("yaw_pitches_roll_5r");
+  robot.add_joint(revolute_joint<rational>("yaw", vector3<rational>::unit(2), rigid_transform<rational>::identity()));
+  robot.add_joint(revolute_joint<rational>("p1", vector3<rational>::unit(0), at(nil(), r(3, 100), r(1, 5))));
+  robot.add_joint(revolute_joint<rational>("p2", vector3<rational>::unit(0), at(nil(), nil(), r(31, 200))));
+  robot.add_joint(revolute_joint<rational>("p3", vector3<rational>::unit(0), at(nil(), nil(), r(27, 200))));
+  robot.add_joint(revolute_joint<rational>("roll", vector3<rational>::unit(2), at(nil(), nil(), r(13, 100))));
+  varietas::matrix3<rational> across;
+  across(0, 0) = unit();
+  across(1, 2) = rational(-1);
+  across(2, 1) = unit();
+  robot.set_tool(rigid_transform<rational>(across, vector3<rational>(r(1, 1000), nil(), r(1, 25))));
+  return robot;
+}
+
 // An arm of the shape Universal Robots build: a base about z, then shoulder,
 // elbow and first wrist joint about three parallel axes, then a wrist about z
 // and a last joint about y, each axis offset from the last so that no three

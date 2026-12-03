@@ -375,33 +375,34 @@ from it over :math:`\Q`, solves it by the route its MoveIt plugin takes, and
        1999
    * - PR2 arm on its torso slide, two held
      - Transform6D
-     - 4.7 µs, 2000 of 2000
-     - 111 µs, 2000 of 2000, by elimination; the same set at all
+     - 3.7 µs, 2000 of 2000
+     - 4.6 µs, 2000 of 2000, a slide along a turn's axis, a turn and a
+       wrist; the same set at all
    * - Kawada HIRO-NX arm
      - Transform6D
      - 256 µs, 1837 of 2000
      - 117 µs, 2000 of 2000, by elimination; the same set at 1496
    * - KUKA youBot arm
      - TranslationDirection5D
-     - 17 µs, 1999 of 2000
-     - 106 µs, 2000 of 2000; the same set at 1999
+     - 16 µs, 1999 of 2000
+     - 9.5 µs, 2000 of 2000, three parallel axes; the same set at 1999
    * - Neuronics Katana
      - TranslationDirection5D
-     - 7.9 µs, 2000 of 2000
-     - 83 µs, 2000 of 2000; the same set at all
+     - 7.1 µs, 2000 of 2000
+     - 7.3 µs, 2000 of 2000, three parallel axes; the same set at all
    * - PR2 head, HIRO-NX head
      - Lookat3D
      - 0.6 µs, 2000 of 2000
      - 0.6 µs, 2000 of 2000; the same set at all
 
-Where varietas is slower, IKFast has found a closed form varietas does not
-have: the PR2's six on its torso slide begin with a slide along the first
-turn's axis, which no closed form here takes; and the youBot and the
-Katana, asked for a position and a direction, are padded to six joints whose
-last two do not meet, the youBot's by under a millimetre, and are eliminated.
-On the arms of seven joints, holding one between the six leaves the closed
-form to be prepared at each query. Where IKFast misses configurations, on the
-HIRO-NX arm, its solver rounds the arm's numbers.
+The youBot and the Katana, asked for a position and a direction, are padded
+to six joints with three parallel axes, and solved by that closed form; the
+youBot's fifth and sixth axes miss each other by under a millimetre, and the
+first and fifth joints are then solved together, by a quartic. On the arms of
+seven joints, holding one between the six leaves the closed form to be
+prepared at each query, which is most of the difference there. Where IKFast
+misses configurations, on the HIRO-NX arm, its solver rounds the arm's
+numbers.
 
 Side by side
 ------------
