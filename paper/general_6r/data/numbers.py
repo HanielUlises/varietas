@@ -105,9 +105,8 @@ def main():
             "configurations, Newton's steps from it did not reach the pose, and both were "
             "rejected; the cut has sixteen roots for eight configurations, so rejected roots are "
             "expected and did not mark the pose for the nudged solve. With the tolerance at "
-            "$10^{-4}$ all eight configurations return, within $10^{-11}$, and treating a "
-            "rejected root with a near neighbour as coinciding would send such a pose to the "
-            "nudged solve."))
+            "$10^{-4}$ all eight configurations return, within $10^{-11}$. A nudged pose does "
+            "not help, since it has the same near pair."))
 
     with open(OUT, "w") as f:
         f.write("\n".join(out) + "\n")
