@@ -79,6 +79,35 @@ chain<Coeff> hold(const chain<Coeff>& folded, const std::vector<std::size_t>& fr
   return out;
 }
 
+// Every choice of k of `order`, the earliest in `order` first: the pairs
+// (0, 1), (0, 2), ... of positions, and so on.
+inline std::vector<std::vector<std::size_t>> choices(const std::vector<std::size_t>& order, std::size_t k) {
+  std::vector<std::vector<std::size_t>> out;
+  std::vector<std::size_t> at(k);
+  for (std::size_t i = 0; i < k; ++i) {
+    at[i] = i;
+  }
+  while (k > 0 && k <= order.size()) {
+    std::vector<std::size_t> pick;
+    for (const std::size_t i : at) {
+      pick.push_back(order[i]);
+    }
+    out.push_back(pick);
+    std::size_t i = k;
+    while (i > 0 && at[i - 1] == order.size() - k + (i - 1)) {
+      --i;
+    }
+    if (i == 0) {
+      break;
+    }
+    ++at[i - 1];
+    for (std::size_t j = i; j < k; ++j) {
+      at[j] = at[j - 1] + 1;
+    }
+  }
+  return out;
+}
+
 inline bool all_revolute(const chain<rational>& six) {
   for (const auto& j : six.joints()) {
     if (j.type != joint_type::revolute) {
@@ -86,6 +115,34 @@ inline bool all_revolute(const chain<rational>& six) {
     }
   }
   return true;
+}
+
+// Whether the six left with `free_joints` held take a closed form, as
+// redundant_solver::build decides it: the same shape at two held values,
+// either way round, without building anything. Cheap, so a caller choosing
+// which joints to hold can try every choice.
+inline bool closed_when_held(const chain<rational>& folded, const std::vector<std::size_t>& free_joints) {
+  if (folded.joints().size() != 6 + free_joints.size()) {
+    return false;
+  }
+  // Two fixed held values, of tangents of no special size.
+  const auto at = [&](long a, long b) {
+    std::vector<six_r::turn<rational>> turns;
+    for (std::size_t k = 0; k < free_joints.size(); ++k) {
+      turns.push_back(six_r::turn_of_tangent(make_rational(a + static_cast<long>(k), b)));
+    }
+    return hold(folded, free_joints, turns).fold_fixed_joints();
+  };
+  const chain<rational> one = at(2, 7), two = at(-5, 11);
+  const auto here = closed_shape_of(one);
+  if (here != six_r_kernel::closed_shape::none && here == closed_shape_of(two)) {
+    return true;
+  }
+  if (!all_revolute(one)) {
+    return false;
+  }
+  const auto there = closed_shape_of(parallel_detail::reversed(one));
+  return there != six_r_kernel::closed_shape::none && there == closed_shape_of(parallel_detail::reversed(two));
 }
 
 }  // namespace redundant_detail

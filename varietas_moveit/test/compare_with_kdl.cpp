@@ -10,6 +10,10 @@
 // what a call costs, and how far the answer lands from the pose.
 //
 //   ros2 run varietas_moveit compare_with_kdl     (built with the tests)
+//   ros2 run varietas_moveit compare_with_kdl arm.urdf base_link tool
+//
+// With a URDF, its base and its tip, that arm alone: the arms of real robots
+// OpenRAVE ships are written as URDFs by tools/vs_ikfast/arm_to_urdf.py.
 
 #include <chrono>
 #include <cmath>
@@ -111,9 +115,10 @@ int compare(const std::string& name, const std::string& tip,
 }  // namespace
 
 int main(int argc, char** argv) {
-  rclcpp::init(argc, argv);
-  const int failed = compare("industrial_6r", "flange") + compare("ur_style_6r", "tool0") +
-                     compare("lbr_iiwa14", "lbr_iiwa_link_7", "lbr_iiwa_link_0");
+  const auto args = rclcpp::init_and_remove_ros_arguments(argc, argv);
+  const int failed = args.size() >= 4 ? compare(args[1], args[3], args[2])
+                                      : compare("industrial_6r", "flange") + compare("ur_style_6r", "tool0") +
+                                            compare("lbr_iiwa14", "lbr_iiwa_link_7", "lbr_iiwa_link_0");
   rclcpp::shutdown();
   return failed;
 }

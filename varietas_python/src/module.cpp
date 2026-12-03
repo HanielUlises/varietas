@@ -127,6 +127,18 @@ class solver {
         for (std::size_t i = 7; i < n; ++i) {
           order.push_back(i);
         }
+        // As the plugin chooses: sliding joints first, and the first choice
+        // whose six take a closed form ahead of the windows of the order.
+        std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+          return folded.joints()[a].type == varietas::joint_type::prismatic &&
+                 folded.joints()[b].type != varietas::joint_type::prismatic;
+        });
+        for (const auto& t : varietas::ik::redundant_detail::choices(order, n - 6)) {
+          if (varietas::ik::redundant_detail::closed_when_held(folded, t)) {
+            tries.push_back(t);
+            break;
+          }
+        }
         for (std::size_t first = 0; first + (n - 6) <= order.size(); ++first) {
           tries.emplace_back(order.begin() + static_cast<std::ptrdiff_t>(first),
                              order.begin() + static_cast<std::ptrdiff_t>(first + n - 6));

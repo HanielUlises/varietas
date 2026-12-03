@@ -4,12 +4,15 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <random>
 
+#include <Eigen/Dense>
 #include <Eigen/Geometry>
 #include <moveit/robot_model/robot_model.h>
 #include <moveit/robot_state/robot_state.h>
 #include <pluginlib/class_list_macros.hpp>
 
+#include "varietas/kinematics/evaluate.hpp"
 #include "varietas/urdf/urdf_chain.hpp"
 
 namespace varietas_moveit {
@@ -188,6 +191,10 @@ bool VarietasKinematicsPlugin::initialize(const rclcpp::Node::SharedPtr& node,
       }
       tries.push_back(chosen);
     } else {
+      // Every choice of joints to hold, those with sliding joints first, whose
+      // short travel is swept in a few steps, then in the order the turn of
+      // the upper arm comes first; of those that build, the first whose six
+      // take a closed form, else the first.
       std::vector<std::size_t> order;
       for (const std::size_t i : {2u, 3u, 1u, 4u, 5u, 0u, 6u}) {
         if (i < joints) {
@@ -197,7 +204,22 @@ bool VarietasKinematicsPlugin::initialize(const rclcpp::Node::SharedPtr& node,
       for (std::size_t i = 7; i < joints; ++i) {
         order.push_back(i);
       }
+      std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+        return folded.joints()[a].type == varietas::joint_type::prismatic &&
+               folded.joints()[b].type != varietas::joint_type::prismatic;
+      });
+      // The first choice whose six take a closed form, decided from the
+      // geometry without building, goes first; then the windows of the order,
+      // as before, the first of which that builds is taken.
+      std::vector<std::vector<std::size_t>> closed;
+      for (const auto& t : varietas::ik::redundant_detail::choices(order, joints - 6)) {
+        if (varietas::ik::redundant_detail::closed_when_held(folded, t)) {
+          closed.push_back(t);
+          break;
+        }
+      }
       const std::size_t held = joints - 6;
+      tries = closed;
       for (std::size_t s = 0; s + held <= order.size(); ++s) {
         tries.emplace_back(order.begin() + static_cast<std::ptrdiff_t>(s),
                            order.begin() + static_cast<std::ptrdiff_t>(s + held));
@@ -223,6 +245,7 @@ bool VarietasKinematicsPlugin::initialize(const rclcpp::Node::SharedPtr& node,
     RCLCPP_ERROR(kLogger, "group '%s' was refused: %s", group_name.c_str(), why.c_str());
     return false;
   }
+  chain_ = varietas::chain_cast<double>(folded);
   discretization_ = search_discretization > 0.0 ? search_discretization : 0.1;
   const double seconds =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
@@ -464,6 +487,92 @@ bool VarietasKinematicsPlugin::search(const geometry_msgs::msg::Pose& ik_pose,
   for (const std::size_t f : free_) {
     const std::size_t g = group_index_[f];
     centre.push_back(g < ik_seed_state.size() ? ik_seed_state[g] : 0.0);
+  }
+  // Where to sweep from. The seed's held values are unrelated to the pose's,
+  // and with two held joints or more the sweep may go far before it finds
+  // values the pose is reachable at. So a damped least-squares iteration on
+  // the whole arm, as a numerical solver would run, goes first, from the
+  // seed; where it converges, its held values are ones the pose is reachable
+  // at, and the exact solve there returns every configuration, its own among
+  // them. Where it does not, the sweep starts from the seed as before.
+  if (redundant_ && timeout > 0.0) {
+    // The seed's own held values first, which is all most queries need.
+    for (const auto& candidate : solve_all_held(ik_pose, ik_seed_state, centre)) {
+      if (accept(candidate)) {
+        solution = candidate;
+        error_code.val = moveit_msgs::msg::MoveItErrorCodes::SUCCESS;
+        return true;
+      }
+    }
+    const std::size_t n = chain_.joints().size();
+    std::vector<double> q(n);
+    for (std::size_t c = 0; c < n; ++c) {
+      q[c] = group_index_[c] < ik_seed_state.size() ? ik_seed_state[group_index_[c]] : 0.0;
+    }
+    const Eigen::Vector3d want_t(ik_pose.position.x, ik_pose.position.y, ik_pose.position.z);
+    const Eigen::Matrix3d want_r =
+        Eigen::Quaterniond(ik_pose.orientation.w, ik_pose.orientation.x, ik_pose.orientation.y,
+                           ik_pose.orientation.z)
+            .normalized()
+            .toRotationMatrix();
+    const auto error = [&](const std::vector<double>& x) {
+      const auto t = varietas::forward_kinematics(chain_, x);
+      Eigen::Matrix3d r;
+      for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+          r(i, j) = t.rotation()(i, j);
+        }
+      }
+      const Eigen::Matrix3d d = want_r * r.transpose();
+      Eigen::Matrix<double, 6, 1> e;
+      e << want_t.x() - t.translation()[0], want_t.y() - t.translation()[1], want_t.z() - t.translation()[2],
+          0.5 * (d(2, 1) - d(1, 2)), 0.5 * (d(0, 2) - d(2, 0)), 0.5 * (d(1, 0) - d(0, 1));
+      return e;
+    };
+    // From the seed first, then, as KDL does, from random configurations
+    // inside the ranges, until one converges or a quarter of the timeout is
+    // spent; the rest is left for the sweep.
+    const auto iteration_deadline =
+        std::chrono::steady_clock::now() +
+        std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(0.25 * timeout));
+    std::mt19937 restarts(12345u);
+    bool converged = false;
+    for (int attempt = 0; !converged && std::chrono::steady_clock::now() < iteration_deadline; ++attempt) {
+      if (attempt > 0) {
+        for (std::size_t c = 0; c < n; ++c) {
+          const double lo = limits_.limited[c] ? limits_.lower[c] : -M_PI;
+          const double hi = limits_.limited[c] ? limits_.upper[c] : M_PI;
+          q[c] = std::uniform_real_distribution<double>(lo, hi)(restarts);
+        }
+      }
+    for (int step = 0; step < 40 && !converged; ++step) {
+      const Eigen::Matrix<double, 6, 1> e = error(q);
+      if (e.norm() < 1e-7) {
+        converged = true;
+        break;
+      }
+      Eigen::MatrixXd jac(6, static_cast<Eigen::Index>(n));
+      for (std::size_t c = 0; c < n; ++c) {
+        std::vector<double> moved = q;
+        moved[c] += 1e-7;
+        jac.col(static_cast<Eigen::Index>(c)) = (e - error(moved)) / 1e-7;
+      }
+      const Eigen::Matrix<double, 6, 6> jjt =
+          jac * jac.transpose() + 1e-4 * Eigen::Matrix<double, 6, 6>::Identity();
+      const Eigen::VectorXd dq = jac.transpose() * jjt.ldlt().solve(e);
+      for (std::size_t c = 0; c < n; ++c) {
+        q[c] += dq[static_cast<Eigen::Index>(c)];
+        if (limits_.limited[c]) {
+          q[c] = std::clamp(q[c], limits_.lower[c], limits_.upper[c]);
+        }
+      }
+    }
+    }
+    if (converged) {
+      for (std::size_t k = 0; k < free_.size(); ++k) {
+        centre[k] = q[free_[k]];
+      }
+    }
   }
   const auto deadline = std::chrono::steady_clock::now() +
                         std::chrono::duration_cast<std::chrono::steady_clock::duration>(

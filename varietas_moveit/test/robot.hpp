@@ -11,16 +11,19 @@
 
 // An arm from varietas_urdf's test data, with the one planning group a MoveIt
 // configuration for it would declare: the chain from the base to the tip.
+// A name ending in .urdf is a path to the file itself.
 inline moveit::core::RobotModelPtr robot_model(const std::string& name, const std::string& tip,
                                                const std::string& base = "base_link") {
-  const std::string path = ament_index_cpp::get_package_share_directory("varietas_urdf") +
-                           "/data/" + name + ".urdf";
+  const bool file = name.size() > 5 && name.compare(name.size() - 5, 5, ".urdf") == 0;
+  const std::string path = file ? name
+                                : ament_index_cpp::get_package_share_directory("varietas_urdf") +
+                                      "/data/" + name + ".urdf";
   auto urdf = std::make_shared<urdf::Model>();
   if (!urdf->initFile(path)) {
     return nullptr;
   }
   const std::string srdf_text =
-      "<?xml version=\"1.0\"?><robot name=\"" + name + "\">"
+      "<?xml version=\"1.0\"?><robot name=\"" + urdf->getName() + "\">"
       "<group name=\"manipulator\"><chain base_link=\"" + base + "\" tip_link=\"" + tip +
       "\"/></group></robot>";
   auto srdf = std::make_shared<srdf::Model>();

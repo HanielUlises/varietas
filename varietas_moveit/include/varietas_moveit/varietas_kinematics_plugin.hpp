@@ -159,6 +159,9 @@ class VarietasKinematicsPlugin : public kinematics::KinematicsBase {
   std::optional<varietas::ik::ik_solver> typed_;
   varietas::ik::ik_type kind_ = varietas::ik::ik_type::transform6d;
   std::vector<std::size_t> free_;
+  // The chain in doubles, folded, for the iteration that picks where held
+  // joints are swept from.
+  varietas::chain<double> chain_;
   double discretization_ = 0.1;
   varietas::ik::joint_limits limits_;  // in chain order
   // group_index_[k] is the position in the group's joint vector of the chain's

@@ -17,6 +17,15 @@ Unreleased
   for any of IKFast's kinds of target, and ``solve`` returns every
   configuration as a NumPy array, in 4.6 µs a call from Python on the
   industrial test arm (:doc:`guide/python`).
+* MoveIt plugin: of the joints an arm of seven or more could hold, sliding
+  joints first and the first choice whose six take a closed form, decided
+  from the geometry (``redundant_detail::closed_when_held``); and where the
+  seed's held values do not reach the pose, held values are found by a damped
+  least-squares iteration on the whole arm, from the seed and from random
+  restarts, and solved exactly there. The PR2's arm on its torso is solved at
+  99.8% of poses, from 81%, against KDL's 100%; on the other real arms
+  varietas solves every pose, KDL 98.2% to 100% (:doc:`guide/moveit`).
+* ``compare_with_kdl`` takes a URDF, its base and its tip.
 * The papers moved to ``paper/``: ``paper/general_6r`` and
   ``paper/parametric_cost``, each ready for arXiv with ``make arxiv``.
 
