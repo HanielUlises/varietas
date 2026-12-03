@@ -4,7 +4,7 @@
 # case IKFast made no solver for is reported as such.
 #
 # Run from the repository root after a colcon build of varietas_ik.
-T=build/vs_ikfast/typed
+T=${T:-build/vs_ikfast/typed}
 inc="-Itools/vs_ikfast -Ivarietas_ik/test -Ivarietas_core/include -Ivarietas_codegen/include \
   -Ivarietas_kinematics/include -Ivarietas_ik/include -Ibuild/varietas_ik/kernel_include -I/usr/include/eigen3"
 while read -r name file kind; do

@@ -180,6 +180,11 @@ if(BUILD_TESTING)
   target_include_directories(test_generated_general_6r PRIVATE ${generated_dir} test)
   add_dependencies(test_generated_general_6r general_header_target)
 
+  ament_add_gtest(test_generated_typed test/test_generated_typed.cpp TIMEOUT 600)
+  target_link_libraries(test_generated_typed ${PROJECT_NAME})
+  target_include_directories(test_generated_typed PRIVATE ${generated_dir} test)
+  add_dependencies(test_generated_typed general_header_target)
+
   # The decoupled pipeline, generated and compiled the same way.
   add_executable(generate_spatial_3r test/generate_spatial_3r.cpp)
   target_link_libraries(generate_spatial_3r ${PROJECT_NAME})

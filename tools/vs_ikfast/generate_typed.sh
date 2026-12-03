@@ -8,7 +8,7 @@
 #
 # Run from the repository root; then typed_run.sh compiles and compares them.
 set -e
-T=build/vs_ikfast/typed
+T=${T:-build/vs_ikfast/typed}
 LIMIT=${LIMIT:-10800}
 IMAGE=${IMAGE:-personalrobotics/ros-openrave}
 mkdir -p "$T/home"

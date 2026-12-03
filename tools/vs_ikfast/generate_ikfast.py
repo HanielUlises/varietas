@@ -21,7 +21,9 @@ from openravepy import Environment, IkParameterizationType, RaveDestroy, databas
 _solve = ikfast.IKFastSolver.solveFullIK_TranslationAxisAngle4D
 _source = textwrap.dedent(inspect.getsource(_solve))
 _broken = 'binormaldir = normaldir.cross(globaldir).transpose()'
-if _broken in _source:
+from sympy import Matrix
+_column = Matrix(3, 1, [1, 0, 0]).cross(Matrix(3, 1, [0, 1, 0])).shape == (3, 1)
+if _column and _broken in _source:
     _scope = {}
     exec(_source.replace(_broken, 'binormaldir = normaldir.cross(globaldir)'), ikfast.__dict__, _scope)
     ikfast.IKFastSolver.solveFullIK_TranslationAxisAngle4D = _scope['solveFullIK_TranslationAxisAngle4D']
