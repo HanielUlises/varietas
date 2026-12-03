@@ -17,7 +17,7 @@
 // parameters adjoined, not because of the arm: the planar two-link arm solves
 // over Q(x, y) in about ten milliseconds, while the anthropomorphic three-link
 // arm over Q(x, y, z) takes about twenty seconds, and produced nothing in
-// fifteen minutes before the gcd was replaced (doc/parametric_cost.pdf). On
+// fifteen minutes before the gcd was replaced (paper/parametric_cost/parametric_cost.pdf). On
 // arms with offsets the symbolic solve over Q(x, y, z) still does not finish,
 // and a three-joint arm is then solved in full by reconstruction instead
 // (reconstructed_ik.hpp), in seconds.

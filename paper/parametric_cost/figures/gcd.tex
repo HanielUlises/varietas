@@ -1,0 +1,40 @@
+% Figure 1 of parametric_cost.tex: the cost of one gcd against operand size,
+% from Table 2 and the modular gcd's measurements (Section 8). Compiled to
+% gcd.pdf by the Makefile, so that arXiv receives a PDF. The width and height
+% are those the figure had at 0.78 and 0.55 of the paper's text width.
+\documentclass[11pt,border=2pt]{standalone}
+\usepackage{amsmath,amssymb}
+\usepackage{siunitx}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\newcommand{\FF}{\mathbb{F}}
+\newcommand{\QQ}{\mathbb{Q}}
+\begin{document}
+\begin{tikzpicture}
+\begin{loglogaxis}[
+  width=12.48cm, height=8.8cm,
+  xlabel={Terms per operand $m$},
+  ylabel={Time $t$ (\si{\second})},
+  legend pos=north west,
+  legend cell align=left,
+  grid=both,
+  grid style={line width=0.1pt, draw=gray!25},
+  ]
+\addplot[mark=*, thick] coordinates {
+  (35,0.000505) (84,0.008278) (165,0.114564) (286,1.073065)
+  (455,6.554416) (680,31.064855) (969,124.013371)
+};
+\addlegendentry{$\FF_p$, slope $3.79$}
+\addplot[mark=square*, thick, dashed] coordinates {
+  (35,0.005692) (84,0.099993) (165,1.519231) (286,14.463953) (455,91.276337)
+};
+\addlegendentry{$\QQ$, slope $3.81$}
+\addplot[mark=triangle*, thick, densely dotted] coordinates {
+  (35,0.000252) (84,0.000569) (165,0.001201) (286,0.002504) (455,0.004613) (680,0.009704) (969,0.018164) (1330,0.031478) (1771,0.046988) (2300,0.071854) (2925,0.102573) (3654,0.153842) (4495,0.226325) (5456,0.311915)
+};
+\addlegendentry{$\QQ$, modular gcd, slope 1.47}
+\addplot[dotted, thick, gray, forget plot] coordinates {(498,2e-4) (498,3e2)};
+\node[anchor=west, font=\footnotesize] at (axis cs:510,0.3) {$m \approx 498$};
+\end{loglogaxis}
+\end{tikzpicture}
+\end{document}

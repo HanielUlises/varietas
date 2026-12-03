@@ -31,3 +31,11 @@ tools/figures/*.svg
 *~
 .DS_Store
 *.log
+
+# The papers' build products; the PDFs and figure PDFs are kept
+paper/*/*.blg
+paper/*/*.bbl
+paper/*/*.log
+paper/*/*-arxiv.tar.gz
+paper/*/build-arxiv/
+paper/*/figures/*.log

@@ -16,7 +16,7 @@
 // writes the decoupled header, and after writing the full one):
 //   ros2 run varietas_urdf urdf_codegen varietas_demo/urdf/anthropomorphic_offset_3r.urdf \
 //     full_offset_3r.hpp --name full_offset_3r_ik --reconstruct
-//   g++ -std=c++17 -O2 doc/experiments/full_solver_cost.cpp -o full_solver_cost \
+//   g++ -std=c++17 -O2 paper/parametric_cost/experiments/full_solver_cost.cpp -o full_solver_cost \
 //     -I. -Ibuild/varietas_demo/generated -I/usr/include/eigen3
 //
 //   ./full_solver_cost

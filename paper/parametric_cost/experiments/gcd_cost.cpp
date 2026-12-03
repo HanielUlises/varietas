@@ -12,8 +12,8 @@
 // to reduction of the coefficients, are used over both fields.
 //
 // Build (from the repository root):
-//   g++ -std=c++17 -O2 doc/experiments/gcd_cost.cpp -o gcd_cost \
-//     -Ivarietas_core/include -Ivarietas_codegen/include -Idoc/experiments \
+//   g++ -std=c++17 -O2 paper/parametric_cost/experiments/gcd_cost.cpp -o gcd_cost \
+//     -Ivarietas_core/include -Ivarietas_codegen/include -Ipaper/parametric_cost/experiments \
 //     -I/usr/include/eigen3 -lgmpxx -lgmp
 //
 // Output is one row per (field, degree) in a form a plotting script can read,

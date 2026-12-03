@@ -18,7 +18,7 @@
 // between two rationals, with no tolerance to hide in.
 //
 // Build (from the repository root):
-//   g++ -std=c++17 -O2 doc/experiments/spatial_cost.cpp -o spatial_cost \
+//   g++ -std=c++17 -O2 paper/parametric_cost/experiments/spatial_cost.cpp -o spatial_cost \
 //     -Ivarietas_core/include -Ivarietas_codegen/include \
 //     -Ivarietas_kinematics/include -Ivarietas_ik/include \
 //     -I/usr/include/eigen3 -lgmpxx -lgmp

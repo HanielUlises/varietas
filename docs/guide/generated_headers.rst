@@ -160,7 +160,7 @@ cannot be trusted, a step that would make things worse is not taken.
 What it costs
 =============
 
-Measured rather than asserted, by ``doc/experiments/solver_cost.cpp``, on the
+Measured rather than asserted, by ``paper/parametric_cost/experiments/solver_cost.cpp``, on the
 three-joint arm of :doc:`decoupling` with the header emitted for it:
 
 .. list-table::
@@ -239,7 +239,7 @@ The full three-joint header
 
 The same arm has a full solver over :math:`\Q(x,y,z)` as well, written by
 ``urdf_codegen --reconstruct`` in about two and a half seconds, and
-``doc/experiments/full_solver_cost.cpp`` sets the two side by side over twenty
+``paper/parametric_cost/experiments/full_solver_cost.cpp`` sets the two side by side over twenty
 thousand targets:
 
 .. list-table::

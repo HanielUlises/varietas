@@ -93,7 +93,7 @@ namespace varietas {
 // Factors are monic under Order, the normalisation the gcds use, and the unit
 // carries the leading coefficient.
 
-// Counters for the cost measurements in doc/experiments. They are not read by
+// Counters for the cost measurements in paper/parametric_cost/experiments. They are not read by
 // the library.
 struct factor_statistics {
   std::size_t calls = 0;            // squarefree integer polynomials factored

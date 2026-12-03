@@ -58,7 +58,7 @@ namespace varietas {
 // The result is monic under Order, the same normalisation polynomial_gcd uses,
 // so the two are interchangeable.
 
-// Counters for the cost measurements in doc/experiments. They are not read by
+// Counters for the cost measurements in paper/parametric_cost/experiments. They are not read by
 // the library.
 struct modular_gcd_statistics {
   std::size_t calls = 0;

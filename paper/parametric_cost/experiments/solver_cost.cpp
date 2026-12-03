@@ -25,7 +25,7 @@
 //
 // Build (from the repository root, after colcon has built varietas_demo, which
 // is what writes the generated header this includes):
-//   g++ -std=c++17 -O2 doc/experiments/solver_cost.cpp -o solver_cost \
+//   g++ -std=c++17 -O2 paper/parametric_cost/experiments/solver_cost.cpp -o solver_cost \
 //     -Ivarietas_core/include -Ivarietas_codegen/include \
 //     -Ivarietas_kinematics/include -Ivarietas_ik/include \
 //     -Ibuild/varietas_demo/generated \

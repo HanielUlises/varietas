@@ -200,7 +200,7 @@ The first difficulty was cancellation
 ``rational_function`` normalises after every coefficient operation, and with the
 subresultant gcd the cancellation was what the run was made of, about **86%**
 of the time, at a cost per call growing as about the **fourth power** of the
-number of terms in the operands. ``doc/parametric_cost.pdf`` reports the
+number of terms in the operands. ``paper/parametric_cost/parametric_cost.pdf`` reports the
 experiment that settled what to do about it. Repeating the three-parameter
 solve over :math:`\F_p(x,y,z)`, where coefficient arithmetic is a machine
 multiplication, did not complete either, and the choice of field was worth a
