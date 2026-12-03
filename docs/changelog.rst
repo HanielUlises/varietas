@@ -15,6 +15,12 @@ Unreleased
   and the Katana take 9.5 and 7.3 µs for TranslationDirection5D, from 106
   and 83; Lookat3D on two turns, the target in front as IKFast has it, 0.6 µs
   on the PR2's and HIRO-NX's heads, from 118.
+* Closed forms with a wrist reuse the cosines and sines their subproblems
+  find instead of computing them again from the angles; and an arm of seven
+  joints holding one between its six prepares the six's frame once, with the
+  held joints at zero, and turns it at each query, its geometry written only
+  if an answer needs Newton's steps. The PUMA 560 takes 2.9 µs a pose and the
+  PA10, WAM and LWA3 3.2, as IKFast's solvers for them do.
 * ``varietas_demo``'s ``every_configuration`` draws every configuration of the
   PUMA 560 at a moving target (``docs/figures/every_configuration.gif``).
 

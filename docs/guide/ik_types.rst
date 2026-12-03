@@ -354,29 +354,29 @@ from it over :math:`\Q`, solves it by the route its MoveIt plugin takes, and
      - varietas
    * - PUMA 560
      - Transform6D
-     - 2.6 µs, 2000 of 2000
-     - 3.2 µs, 2000 of 2000, a shoulder pair and a wrist; the same set at all
+     - 3.2 µs, 2000 of 2000
+     - 2.9 µs, 2000 of 2000, a shoulder pair and a wrist; the same set at all
    * - Mitsubishi PA10, one joint held
      - Transform6D
-     - 3.2 µs, 2000 of 2000
-     - 4.8 µs, 2000 of 2000; the same set at 1999
+     - 3.1 µs, 2000 of 2000
+     - 3.2 µs, 2000 of 2000; the same set at 1999
    * - Barrett WAM, one held
      - Transform6D
-     - 3.3 µs, 2000 of 2000
-     - 4.9 µs, 2000 of 2000; the same set at all
+     - 3.2 µs, 2000 of 2000
+     - 3.2 µs, 2000 of 2000; the same set at all
    * - Schunk LWA3, one held
      - Transform6D
-     - 3.2 µs, 1999 of 2000
-     - 4.9 µs, 2000 of 2000; the same set at 1998
+     - 3.1 µs, 1999 of 2000
+     - 3.2 µs, 2000 of 2000; the same set at 1998
    * - PR2 arm, one held
      - Transform6D
-     - 46 µs, 2000 of 2000
-     - 7.8 µs, 2000 of 2000, two parallel axes and a wrist; the same set at
+     - 44 µs, 2000 of 2000
+     - 5.7 µs, 2000 of 2000, two parallel axes and a wrist; the same set at
        1999
    * - PR2 arm on its torso slide, two held
      - Transform6D
-     - 3.7 µs, 2000 of 2000
-     - 4.6 µs, 2000 of 2000, a slide along a turn's axis, a turn and a
+     - 3.8 µs, 2000 of 2000
+     - 3.9 µs, 2000 of 2000, a slide along a turn's axis, a turn and a
        wrist; the same set at all
    * - Kawada HIRO-NX arm
      - Transform6D
@@ -399,10 +399,11 @@ The youBot and the Katana, asked for a position and a direction, are padded
 to six joints with three parallel axes, and solved by that closed form; the
 youBot's fifth and sixth axes miss each other by under a millimetre, and the
 first and fifth joints are then solved together, by a quartic. On the arms of
-seven joints, holding one between the six leaves the closed form to be
-prepared at each query, which is most of the difference there. Where IKFast
-misses configurations, on the HIRO-NX arm, its solver rounds the arm's
-numbers.
+seven joints, holding one between the six, the six's frame is prepared
+with the held joints at zero and turned rigidly by their values at each
+query. Where IKFast misses configurations, on the HIRO-NX arm, its solver
+rounds the arm's numbers; on that arm, which has no closed form, varietas
+eliminates and IKFast solves a polynomial of high degree.
 
 Side by side
 ------------

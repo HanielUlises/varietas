@@ -1119,7 +1119,7 @@ constexpr int max_joints = 9;
 // not parallel. Up to two solutions, written to `out` as pairs; returns how
 // many.
 inline int two_turns(const vector3& a, const vector3& b, const vector3& p, const vector3& t,
-                     double* out) {
+                     double* out, double* cs = nullptr) {
   const double c12 = a.dot(b);
   const double denominator = c12 * c12 - 1.0;
   if (std::abs(denominator) < 1e-12) {
@@ -1133,16 +1133,24 @@ inline int two_turns(const vector3& a, const vector3& b, const vector3& p, const
     return 0;
   }
   gamma2 = std::max(gamma2, 0.0);
-  const auto turn_between = [](const vector3& w, const vector3& from, const vector3& to) {
+  // The angle, and with `cs` its cosine and sine, from the two arguments of
+  // atan2 rather than from the angle again.
+  const auto turn_between = [](const vector3& w, const vector3& from, const vector3& to, double* c_s) {
     const vector3 f = from - w * w.dot(from);
     const vector3 g = to - w * w.dot(to);
-    return std::atan2(w.dot(f.cross(g)), f.dot(g));
+    const double y = w.dot(f.cross(g)), x = f.dot(g);
+    if (c_s != nullptr) {
+      const double r = std::sqrt(x * x + y * y);
+      c_s[0] = r > 0.0 ? x / r : 1.0;
+      c_s[1] = r > 0.0 ? y / r : 0.0;
+    }
+    return std::atan2(y, x);
   };
   int found = 0;
   for (const double sign : {1.0, -1.0}) {
     const vector3 z = alpha * a + beta * b + sign * std::sqrt(gamma2) * n;
-    out[2 * found] = turn_between(a, z, t);
-    out[2 * found + 1] = turn_between(b, p, z);
+    out[2 * found] = turn_between(a, z, t, cs != nullptr ? cs + 4 * found : nullptr);
+    out[2 * found + 1] = turn_between(b, p, z, cs != nullptr ? cs + 4 * found + 2 : nullptr);
     ++found;
     if (gamma2 == 0.0) {
       break;
@@ -1177,8 +1185,16 @@ inline motion target_of(const double* position, const double* rotation) {
   return {rm, vector3(position[0], position[1], position[2])};
 }
 
+struct held_arm;
+inline void hold_geometry(const held_arm& h, const double* free_values, data& d);
+
 struct zero_frame {
   std::array<vector3, 6> w, p;
+  // Set by solve_held between held joints, where the data passed to finish
+  // carries the joints' kinds but not this query's geometry: the geometry is
+  // then written only if an answer needs Newton's steps, which is rare.
+  const held_arm* lazy_arm = nullptr;
+  const double* lazy_values = nullptr;
   motion home;
   vector3 c = vector3::Zero();  // the wrist centre
   vector3 s = vector3::Zero();  // the nearest point of the first two axes
@@ -1222,32 +1238,47 @@ struct zero_frame {
   // turn at all, which costs far less than the arm's forward kinematics; only
   // one that fails, near a boundary of a subproblem, is taken through
   // Newton's steps and kept if they reach the pose.
+  //
+  // `cs`, if given, holds the cosines and sines of q0, q1 and q2, which the
+  // closed forms mostly have already, so that they are not computed again.
   void finish(const data& d, const motion& target, const vector3& c, const vector3& centre,
-              double q0, double q1, double q2, double* out, int& written, int capacity) const {
+              double q0, double q1, double q2, double* out, int& written, int capacity,
+              const double* cs = nullptr) const {
     // A first joint that slides moves the rest along its axis by q0.
     const bool slide = d.prismatic[0];
-    const matrix3 r0 = slide ? matrix3(matrix3::Identity()) : rotation_about(w[0], std::cos(q0), std::sin(q0));
-    const matrix3 r1 = rotation_about(w[1], std::cos(q1), std::sin(q1));
-    const matrix3 r2 = rotation_about(w[2], std::cos(q2), std::sin(q2));
+    const matrix3 r0 = slide ? matrix3(matrix3::Identity())
+                             : cs != nullptr ? rotation_about(w[0], cs[0], cs[1])
+                                             : rotation_about(w[0], std::cos(q0), std::sin(q0));
+    const matrix3 r1 = cs != nullptr ? rotation_about(w[1], cs[2], cs[3]) : rotation_about(w[1], std::cos(q1), std::sin(q1));
+    const matrix3 r2 = cs != nullptr ? rotation_about(w[2], cs[4], cs[5]) : rotation_about(w[2], std::cos(q2), std::sin(q2));
     const vector3 placed = slide ? vector3(q0 * w[0] + p[1] + r1 * (p[2] - p[1] + r2 * (c - p[2])))
                                  : vector3(p[0] + r0 * (p[1] - p[0] + r1 * (p[2] - p[1] + r2 * (c - p[2]))));
     const bool placed_well = (placed - centre).norm() <= 1e-3 * tolerance;
     const matrix3 rest = (r0 * r1 * r2).transpose() * target.r * home.r.transpose();
-    double wrist[4];
-    const int n34 = two_turns(w[3], w[4], w[5], rest * w[5], wrist);
+    double wrist[4], wcs[8];
+    const int n34 = two_turns(w[3], w[4], w[5], rest * w[5], wrist, wcs);
     for (int m = 0; m < n34 && written < capacity; ++m) {
       const double q3 = wrist[2 * m], q4 = wrist[2 * m + 1];
-      const matrix3 last = (rotation_about(w[3], std::cos(q3), std::sin(q3)) *
-                            rotation_about(w[4], std::cos(q4), std::sin(q4)))
+      const matrix3 last = (rotation_about(w[3], wcs[4 * m], wcs[4 * m + 1]) *
+                            rotation_about(w[4], wcs[4 * m + 2], wcs[4 * m + 3]))
                                .transpose() *
                            rest;
       const vector3 vee(last(2, 1) - last(1, 2), last(0, 2) - last(2, 0), last(1, 0) - last(0, 1));
-      const double q5 = std::atan2(0.5 * w[5].dot(vee), 0.5 * (last.trace() - 1.0));
+      const double sy = 0.5 * w[5].dot(vee), cx = 0.5 * (last.trace() - 1.0);
+      const double q5 = std::atan2(sy, cx);
+      const double r5 = std::sqrt(sy * sy + cx * cx);
       double q[6] = {q0, q1, q2, q3, q4, q5};
       const bool turned_well =
-          (last - rotation_about(w[5], std::cos(q5), std::sin(q5))).norm() <=
-          1e-3 * options{}.orientation_tolerance;
-      if ((placed_well && turned_well) || refine(d, target, options{}, tolerance, q, 8)) {
+          r5 > 0.0 && (last - rotation_about(w[5], cx / r5, sy / r5)).norm() <= 1e-3 * options{}.orientation_tolerance;
+      bool kept = placed_well && turned_well;
+      if (!kept && lazy_arm != nullptr) {
+        data fresh = d;
+        hold_geometry(*lazy_arm, lazy_values, fresh);
+        kept = refine(fresh, target, options{}, tolerance, q, 8);
+      } else if (!kept) {
+        kept = refine(d, target, options{}, tolerance, q, 8);
+      }
+      if (kept) {
         append_new(d, q, out, written);
       }
     }
@@ -1288,11 +1319,13 @@ inline int solve_pieper(const data& d, const zero_frame& z, const double* positi
   int written = 0;
   for (int i2 = 0; i2 < n2; ++i2) {
     const double q2 = q2s[i2];
-    const matrix3 r2 = rotation_about(w[2], std::cos(q2), std::sin(q2));
-    double pairs[4];
-    const int n01 = two_turns(w[0], w[1], r2 * u + p[2] - s, v, pairs);
+    const double c2 = std::cos(q2), s2 = std::sin(q2);
+    const matrix3 r2 = rotation_about(w[2], c2, s2);
+    double pairs[4], pcs[8];
+    const int n01 = two_turns(w[0], w[1], r2 * u + p[2] - s, v, pairs, pcs);
     for (int k = 0; k < n01 && written < capacity; ++k) {
-      z.finish(d, target, c, centre, pairs[2 * k], pairs[2 * k + 1], q2, out, written, capacity);
+      const double cs[6] = {pcs[4 * k], pcs[4 * k + 1], pcs[4 * k + 2], pcs[4 * k + 3], c2, s2};
+      z.finish(d, target, c, centre, pairs[2 * k], pairs[2 * k + 1], q2, out, written, capacity, cs);
     }
   }
   return written;
@@ -1701,11 +1734,34 @@ struct held_arm {
   // base and tool.
   int closed_first = -1;
   closed_arm ends;
+  // Where they are not, the six's frame with every held joint at zero, and
+  // each joint's axis and a point of it there, also prepared by
+  // prepare_closed: the held values turn the frame rigidly at each query
+  // rather than its being computed again.
+  bool middle = false;
+  zero_frame middle_frame;
+  std::array<vector3, max_joints> zero_axis{}, zero_point{};
 };
 
 // The closed form of the six between held ends, from the arm's own joints,
 // with no tool: once, when the arm is made.
 inline void prepare_closed(held_arm& h) {
+  if (h.closed != 0 && h.closed_first < 0 && !h.closed_reversed) {
+    // The six's frame with the held joints at zero, and the arm's axes and
+    // points at its zero configuration.
+    const double zeros[max_joints] = {};
+    data m = h.base;
+    hold_geometry(h, zeros, m);
+    h.middle_frame = zero_frame(m);
+    motion f;
+    for (int i = 0; i < h.joints; ++i) {
+      f = f * motion{to_matrix(h.rotation[i]), to_vector(h.translation[i])};
+      h.zero_axis[i] = (f.r * to_vector(h.axis[i])).normalized();
+      h.zero_point[i] = f.t;
+    }
+    h.middle = true;
+    return;
+  }
   if (h.closed == 0 || h.closed_first < 0) {
     return;
   }
@@ -1843,10 +1899,52 @@ inline int solve_held(const held_arm& h, const double* free_values, const double
     if (h.closed_reversed) {
       hold_geometry(h, free_values, held_six);
       reverse_geometry(held_six, scratch.arm);
+      scratch.frame = zero_frame(scratch.arm);
     } else {
-      hold_geometry(h, free_values, scratch.arm);
+      if (h.middle) {
+        // The frame at zero turned by the held joints, each a motion about its
+        // own axis at the zero configuration, products of exponentials: a
+        // point of the six turns by those of the held joints before it.
+        zero_frame& z = scratch.frame;
+        z = h.middle_frame;
+        motion g;
+        std::array<motion, 6> at{};
+        int held = 0, k = 0;
+        for (int i = 0; i < h.joints; ++i) {
+          if (is_held(h, i)) {
+            const double v = free_values[held++];
+            const vector3& a = h.zero_axis[i];
+            const motion turn = h.prismatic[i] ? motion{matrix3::Identity(), v * a}
+                                               : motion{rotation_about(a, std::cos(v), std::sin(v)), vector3::Zero()};
+            const motion about{turn.r, h.zero_point[i] - turn.r * h.zero_point[i] + turn.t};
+            g = g * about;
+            continue;
+          }
+          at[k] = g;
+          z.w[k] = g.r * h.middle_frame.w[k];
+          z.p[k] = g.r * h.middle_frame.p[k] + g.t;
+          ++k;
+        }
+        z.home = g * h.middle_frame.home;
+        const auto same = [&](int first, int last) {
+          return (at[first].r - at[last].r).cwiseAbs().maxCoeff() == 0.0 &&
+                 (at[first].t - at[last].t).cwiseAbs().maxCoeff() == 0.0;
+        };
+        z.c = same(3, 5) ? vector3(at[3].r * h.middle_frame.c + at[3].t) : z.meet(3, 5);
+        z.s = same(0, 1) ? vector3(at[0].r * h.middle_frame.s + at[0].t) : z.meet(0, 1);
+        // The six's kinds, for finish; their geometry only if it needs it.
+        for (int i = 0, k = 0; i < h.joints; ++i) {
+          if (!is_held(h, i)) {
+            scratch.arm.prismatic[k++] = h.prismatic[i];
+          }
+        }
+        z.lazy_arm = &h;
+        z.lazy_values = free_values;
+      } else {
+        hold_geometry(h, free_values, scratch.arm);
+        scratch.frame = zero_frame(scratch.arm);
+      }
     }
-    scratch.frame = zero_frame(scratch.arm);
     found = solve_closed(scratch, position, rotation, six.data(), 8);
   } else {
     const data d = hold(h, free_values, true);

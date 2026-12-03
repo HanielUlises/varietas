@@ -213,8 +213,10 @@ class redundant_solver {
       }
       if (ends) {
         h.closed_first = static_cast<int>(first);
-        six_r_kernel::prepare_closed(h);
       }
+      // Prepared once: at the ends, the six's closed form itself; between,
+      // its frame with the held joints at zero, which each query turns.
+      six_r_kernel::prepare_closed(h);
       return s;
     }
     // Held at the ends only, the six between keep their shape, and take a
