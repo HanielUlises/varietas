@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <optional>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -327,6 +328,117 @@ inline six_r_kernel::planar_arm planar_form(const chain<rational>& folded, ik_ty
   return a;
 }
 
+// The target the arm at q strikes, for its kind, with a random point on the
+// ray, a point looked at and a point of the tool where the kind has one.
+inline six_r_kernel::ik_target target_at(const six_r_kernel::typed_solver& ts, const double* q,
+                                         std::mt19937& random) {
+  namespace k = six_r_kernel;
+  std::uniform_real_distribution<double> along(0.2, 1.0);
+  const k::motion at = k::forward(ts.real, q);
+  const k::vector3 d = at.r * k::to_vector(ts.direction).normalized();
+  k::ik_target t;
+  for (int i = 0; i < 3; ++i) {
+    t.position[i] = at.t[i];
+    t.direction[i] = d[i];
+    for (int j = 0; j < 3; ++j) {
+      t.rotation[3 * i + j] = at.r(i, j);
+    }
+  }
+  switch (ts.kind) {
+    case ik_type::ray4d:
+    case ik_type::lookat3d: {
+      const double s = along(random);
+      for (int i = 0; i < 3; ++i) {
+        t.position[i] += s * d[i];
+      }
+      break;
+    }
+    case ik_type::translation_local_global6d: {
+      const k::vector3 local(along(random) - 0.6, along(random) - 0.6, along(random) - 0.6);
+      const k::vector3 point = at.r * local + at.t;
+      for (int i = 0; i < 3; ++i) {
+        t.local_point[i] = local[i];
+        t.position[i] = point[i];
+      }
+      break;
+    }
+    case ik_type::translation_xy_orientation3d: t.angle = std::atan2(at.r(1, 0), at.r(0, 0)); break;
+    case ik_type::translation_x_axis_angle4d: t.angle = std::acos(std::clamp(d[0], -1.0, 1.0)); break;
+    case ik_type::translation_y_axis_angle4d: t.angle = std::acos(std::clamp(d[1], -1.0, 1.0)); break;
+    case ik_type::translation_z_axis_angle4d: t.angle = std::acos(std::clamp(d[2], -1.0, 1.0)); break;
+    case ik_type::translation_x_axis_angle_z_norm4d: t.angle = std::atan2(d[1], d[0]); break;
+    case ik_type::translation_y_axis_angle_x_norm4d: t.angle = std::atan2(d[2], d[1]); break;
+    case ik_type::translation_z_axis_angle_y_norm4d: t.angle = std::atan2(d[0], d[2]); break;
+    default: break;
+  }
+  return t;
+}
+
+// The padded arm's cuts were ranked on poses of random configurations, of
+// random orientation. A kind's own targets can all lie where one cut is ill
+// conditioned: TranslationZAxisAngle4D puts the last virtual axis along the
+// world's z, parallel to the first joint of most arms, at every target. So
+// the cuts are ranked again, by how often each alone is clean at targets of
+// the kind, and the cleanest is tried first; ties keep the first ranking.
+inline void rank_cuts_for_kind(six_r_kernel::typed_solver& ts, const std::vector<std::size_t>& free) {
+  namespace k = six_r_kernel;
+  if (ts.route != 0 && ts.route != 1) {
+    return;
+  }
+  k::data& base = ts.route == 0 ? ts.six : ts.held.base;
+  const int cuts = std::min(base.cut_count, k::max_cuts);
+  if (cuts < 2) {
+    return;
+  }
+  constexpr double pi = 3.14159265358979323846;
+  std::mt19937 random(17);
+  std::uniform_real_distribution<double> angle(-pi, pi), slide(-0.3, 0.3);
+  std::array<int, k::max_cuts> unclean{};
+  std::vector<double> out(64 * k::max_joints);
+  for (int trial = 0; trial < 24; ++trial) {
+    std::array<double, k::max_joints> q{};
+    for (int i = 0; i < ts.real.joints; ++i) {
+      q[i] = ts.real.prismatic[i] ? slide(random) : angle(random);
+    }
+    const k::ik_target t = target_at(ts, q.data(), random);
+    std::array<double, k::max_joints> held{};
+    int held_count = 0;
+    for (const std::size_t f : free) {
+      held[held_count++] = q[f];
+    }
+    const k::motion pose = k::pose_for(ts, t, held.data(), held_count);
+    const k::data d = ts.route == 0 ? ts.six : k::hold(ts.held, held.data());
+    double p[3], r[9];
+    for (int a = 0; a < 3; ++a) {
+      p[a] = pose.t[a];
+      for (int b = 0; b < 3; ++b) {
+        r[3 * a + b] = pose.r(a, b);
+      }
+    }
+    for (int c = 0; c < cuts; ++c) {
+      k::data one = d;
+      one.cuts[0] = d.cuts[c];
+      one.cut_count = 1;
+      k::report rep;
+      k::solve(one, p, r, out.data(), 64, k::options{}, nullptr, &rep);
+      unclean[c] += rep.perturbed ? 1 : 0;
+    }
+  }
+  std::array<int, k::max_cuts> order{};
+  for (int c = 0; c < cuts; ++c) {
+    order[c] = c;
+  }
+  std::stable_sort(order.begin(), order.begin() + cuts, [&](int a, int b) { return unclean[a] < unclean[b]; });
+  const k::data before = base;
+  const auto varies = ts.held.varies;
+  for (int c = 0; c < cuts; ++c) {
+    base.cuts[c] = before.cuts[order[c]];
+    if (ts.route == 1) {
+      ts.held.varies[c] = varies[order[c]];
+    }
+  }
+}
+
 }  // namespace ik_types_detail
 
 class ik_solver {
@@ -454,6 +566,7 @@ class ik_solver {
       ts.held = many->kernel();
       ts.configurations = static_cast<int>(many->max_configurations());
     }
+    d::rank_cuts_for_kind(ts, s.free_);
     return s;
   }
 

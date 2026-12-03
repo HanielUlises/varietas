@@ -41,8 +41,13 @@ turns all share one direction and whose slide, if any, is along it, a planar
 arm or a SCARA, is solved for TranslationXY2D, TranslationXYOrientation3D
 and the Norm4D kinds as a planar arm: the heading is the sum of its angles,
 the slide sets the height, and the law of cosines the rest. Either is
-decided over :math:`\Q` when the solver is built, and a target at which
-nothing it returns strikes is passed on to the padded arm.
+decided over :math:`\Q` when the solver is built. A target at which the
+wrist's closed form returns nothing that strikes is passed on to the padded
+arm; the planar arm's finds every configuration, and none means out of
+reach. The padded arm's cuts are ranked on targets of the kind: a kind's
+targets can all lie where one cut is ill conditioned, as
+TranslationZAxisAngle4D's do on an arm whose first joint turns about
+:math:`z`.
 
 The direction of a target is a direction of the tool, fixed in its own frame:
 the tool's :math:`z` unless told otherwise, as an exact rational unit vector.
@@ -252,64 +257,64 @@ each answer measured by the forward kinematics of the arm as built, over
      - general, 6
      - no solver: the Raghavan and Roth equations "too complex", gave up
        after 43 minutes, and after 46 with sympy 0.7.1
-     - 95 µs, 2000 of 2000
+     - 91 µs, 2000 of 2000
    * - TranslationDirection5D
      - general, 5
      - no solver, after 20 minutes
-     - 104 µs, 2000 of 2000
+     - 92 µs, 2000 of 2000
    * - Ray4D
      - general, 4
      - no solver: "failed to find a variable to solve"
-     - 97 µs, 2000 of 2000
+     - 92 µs, 2000 of 2000
    * - TranslationXAxisAngle4D, Y
      - general, 4
      - no solver: "failed to solveDialytically"
-     - 116 and 112 µs, 2000 of 2000
+     - 104 µs, 2000 of 2000
    * - TranslationZAxisAngle4D
      - general, 4
      - a solver, after 53 minutes, that returns nothing, even at targets of
        its own forward kinematics
-     - 312 µs, 2000 of 2000
+     - 107 µs, 2000 of 2000
    * - Translation3D
      - general, 3
      - a solver that returns nothing, likewise
-     - 6.1 µs, 2000 of 2000, by the quartic
+     - 5.1 µs, 2000 of 2000, by the quartic
    * - TranslationLocalGlobal6D
      - general, 3
      - a solver that returns nothing, likewise
-     - 10.5 µs, 2000 of 2000, by the quartic
+     - 8.8 µs, 2000 of 2000, by the quartic
    * - Rotation3D
      - general, 3
      - no solver: "failed to find a variable to solve"
-     - 0.7 µs, 2000 of 2000
+     - 0.6 µs, 2000 of 2000
    * - Lookat3D
      - general, 2
-     - 282 µs, 1955 of 2000; with sympy 0.7.1, no solver
-     - 107 µs, 2000 of 2000; the same set at 1951
+     - 266 µs, 1955 of 2000; with sympy 0.7.1, no solver
+     - 100 µs, 2000 of 2000; the same set at 1951
    * - Direction3D
      - general, 2
-     - 0.4 µs, 1946 of 2000
-     - 0.3 µs, 2000 of 2000; the same set at 1945
+     - 0.3 µs, 1946 of 2000
+     - 0.2 µs, 2000 of 2000; the same set at 1945
    * - TranslationXY2D
      - planar, 2
      - 0.3 µs, 2000 of 2000
-     - 0.7 µs, 2000 of 2000; the same set at all
+     - 0.2 µs, 2000 of 2000; the same set at all
    * - TranslationXYOrientation3D
      - planar, 3
-     - with sympy 0.7.1, 2.9 µs, 1864 of 2000; with 0.7.4, no solver
-     - 1.0 µs, 2000 of 2000; the same set at 1864
+     - with sympy 0.7.1, 2.6 µs, 1864 of 2000; with 0.7.4, no solver
+     - 0.3 µs, 2000 of 2000; the same set at 1864
    * - TranslationXAxisAngleZNorm4D
      - SCARA, 4
-     - 0.6 µs, 2000 of 2000
-     - 1.1 µs, 2000 of 2000; the same set at all
+     - 0.5 µs, 2000 of 2000
+     - 0.3 µs, 2000 of 2000; the same set at all
    * - TranslationYAxisAngleXNorm4D
      - SCARA, 4
-     - 0.6 µs, 2000 of 2000
-     - 1.1 µs, 2000 of 2000; the same set at all
+     - 0.5 µs, 2000 of 2000
+     - 0.3 µs, 2000 of 2000; the same set at all
    * - TranslationZAxisAngleYNorm4D
      - SCARA, 4
-     - with sympy 0.7.1, 1.0 µs, 2000 of 2000; with 0.7.4, no solver
-     - 1.3 µs, 2000 of 2000; the same set at all
+     - with sympy 0.7.1, 0.7 µs, 2000 of 2000; with 0.7.4, no solver
+     - 0.3 µs, 2000 of 2000; the same set at all
 
 The counts are the targets at which the configuration that made them comes
 back. IKFast reads the arm's numbers to a few digits, and its answers miss by

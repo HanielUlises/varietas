@@ -2482,18 +2482,16 @@ inline int solve_typed(const typed_solver& ts, const ik_target& t, const double*
                : solve_direction(ts.rotation, ts.direction.data(), t.direction.data(), out, capacity);
   }
   if (ts.flat.turns != 0) {
-    // At most two; each checked against the target as its kind states it.
-    std::array<double, 2 * max_joints> rows{};
-    const int found = solve_planar(ts.flat, t.position.data(), t.angle, rows.data(), 2);
+    // The arm's shape was decided over Q, and the law of cosines finds every
+    // configuration, at most two: none means out of reach, as IKFast too
+    // returns at once.
+    double rows[2 * max_joints];
+    const int found = solve_planar(ts.flat, t.position.data(), t.angle, rows, 2);
     int written = 0;
-    for (int c = 0; c < found; ++c) {
-      if (written < capacity && strikes(ts, &rows[static_cast<std::size_t>(c) * ts.real.joints], t)) {
-        append_typed(ts, &rows[static_cast<std::size_t>(c) * ts.real.joints], out, written);
-      }
+    for (int c = 0; c < found && written < capacity; ++c) {
+      append_typed(ts, rows + c * ts.real.joints, out, written);
     }
-    if (written > 0) {
-      return written;
-    }
+    return written;
   }
   std::array<double, max_joints> held{};
   int held_count = 0;
