@@ -449,6 +449,10 @@ struct options {
   double leading_tolerance = 1e-7;
   // Real roots this close, relative, are taken to coincide.
   double cluster_tolerance = 1e-5;
+  // A single root this close to another, relative, that reaches no
+  // configuration is taken to nearly coincide with it, and the two are
+  // solved again as a cluster.
+  double near_tolerance = 1e-3;
   // Whether a pose no cut is clean at is solved at a nearby pose instead, and
   // how far off, in radians and in reaches.
   bool perturb = true;
@@ -868,45 +872,10 @@ inline cut_outcome solve_cut(const data& d, const cut& c, const motion& target, 
     return append_new(d, qv, out, written);
   };
 
-  for (int first = 0; first < real_count && written < capacity;) {
-    int last = first + 1;
-    while (last < real_count &&
-           reals[last] - reals[last - 1] <= opt.cluster_tolerance * (1.0 + std::abs(reals[last]))) {
-      ++last;
-    }
-    const int multiplicity = last - first;
-    double yr = 0.0;
-    for (int k = first; k < last; ++k) {
-      yr += reals[k];
-    }
-    yr /= multiplicity;
-    first = last;
-
-    if (multiplicity == 1) {
-      // The kernel by two steps of inverse iteration, from a vector no kernel
-      // is orthogonal to but by accident. The matrix is singular to rounding,
-      // which makes the steps converge at once; it is shifted off the root by a
-      // little more than that, or a pivot can be exactly zero.
-      const double shift = yr + 1e-10 * (1.0 + std::abs(yr));
-      const lu12 at(c0 + shift * c1 + shift * shift * leading);
-      Eigen::Matrix<double, 12, 1> mono;
-      for (int i = 0; i < 12; ++i) {
-        mono[i] = 1.0 + 0.1 * i;
-      }
-      for (int step = 0; step < 2; ++step) {
-        mono = at.solve(mono);
-        const double norm = mono.norm();
-        if (!(norm > 0.0) || !std::isfinite(norm)) {
-          break;
-        }
-        mono /= norm;
-      }
-      if (mono.allFinite()) {
-        carry(yr, mono);
-      }
-      continue;
-    }
-
+  // A cluster of `multiplicity` real roots at yr: the kernel of Sigma there,
+  // and in it each configuration's monomials, carried; returns how many
+  // configurations it gave.
+  const auto cluster = [&](double yr, int multiplicity) -> int {
     // The kernel K from the smallest singular vectors, and in it the vectors
     // m = K c with m(i + 1, j) + lambda m(i, j + 1) = (x_a + lambda x_b) m(i, j)
     // for i < 3, j < 2: a k x k eigenproblem whose eigenvectors are the
@@ -932,7 +901,7 @@ inline cut_outcome solve_cut(const data& d, const cut& c, const motion& target, 
     }
     if (!block.allFinite()) {
       coincide = true;
-      continue;
+      return 0;
     }
     const Eigen::Matrix<double, 12, Eigen::Dynamic> kernel = block;
     // The separation reads the other two kept joints' tangents off ratios of
@@ -971,9 +940,85 @@ inline cut_outcome solve_cut(const data& d, const cut& c, const motion& target, 
         }
       }
     }
+    return carried;
+  };
+
+  // Single roots that reached no configuration, by their place in `reals`.
+  std::array<bool, 24> failed{};
+  for (int first = 0; first < real_count && written < capacity;) {
+    int last = first + 1;
+    while (last < real_count &&
+           reals[last] - reals[last - 1] <= opt.cluster_tolerance * (1.0 + std::abs(reals[last]))) {
+      ++last;
+    }
+    const int multiplicity = last - first;
+    const int index = first;
+    double yr = 0.0;
+    for (int k = first; k < last; ++k) {
+      yr += reals[k];
+    }
+    yr /= multiplicity;
+    first = last;
+
+    if (multiplicity == 1) {
+      // The kernel by two steps of inverse iteration, from a vector no kernel
+      // is orthogonal to but by accident. The matrix is singular to rounding,
+      // which makes the steps converge at once; it is shifted off the root by a
+      // little more than that, or a pivot can be exactly zero.
+      const double shift = yr + 1e-10 * (1.0 + std::abs(yr));
+      const lu12 at(c0 + shift * c1 + shift * shift * leading);
+      Eigen::Matrix<double, 12, 1> mono;
+      for (int i = 0; i < 12; ++i) {
+        mono[i] = 1.0 + 0.1 * i;
+      }
+      for (int step = 0; step < 2; ++step) {
+        mono = at.solve(mono);
+        const double norm = mono.norm();
+        if (!(norm > 0.0) || !std::isfinite(norm)) {
+          break;
+        }
+        mono /= norm;
+      }
+      failed[index] = !(mono.allFinite() && carry(yr, mono));
+      continue;
+    }
+
+    const int carried = cluster(yr, multiplicity);
     // A cluster is accounted for when it gave a configuration for each of its
     // roots; otherwise the caller solves at a nearby pose as well.
     coincide = coincide || carried < multiplicity;
+  }
+  // A single root that reached no configuration, with another real root
+  // within near_tolerance, may be one of two that nearly coincide, just
+  // outside cluster_tolerance: its kernel vector then mixes the two
+  // configurations' monomials and neither comes back. Its group of near roots
+  // is taken again as a cluster, which separates them; roots of it that came
+  // back alone come back again and are not repeated.
+  std::array<bool, 24> regrouped{};
+  for (int i = 0; i < real_count && written < capacity; ++i) {
+    if (!failed[i] || regrouped[i]) {
+      continue;
+    }
+    int lo = i, hi = i;
+    while (lo > 0 && reals[lo] - reals[lo - 1] <= opt.near_tolerance * (1.0 + std::abs(reals[lo]))) {
+      --lo;
+    }
+    while (hi + 1 < real_count && reals[hi + 1] - reals[hi] <= opt.near_tolerance * (1.0 + std::abs(reals[hi]))) {
+      ++hi;
+    }
+    if (hi == lo) {
+      continue;  // alone: a root that is no configuration, as some cuts have
+    }
+    double yr = 0.0;
+    int before = 0;
+    for (int k = lo; k <= hi; ++k) {
+      yr += reals[k];
+      regrouped[k] = true;
+      before += failed[k] ? 0 : 1;
+    }
+    const int multiplicity = hi - lo + 1;
+    yr /= multiplicity;
+    coincide = coincide || before + cluster(yr, multiplicity) < multiplicity;
   }
   // Clean when nothing suggests a configuration was lost: every cluster gave
   // a configuration for each of its roots, and an exact cut rejected none.

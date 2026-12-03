@@ -2,6 +2,19 @@
 Changelog
 =========
 
+Unreleased
+==========
+
+* A single root of :math:`\det\Sigma` that reaches no configuration, with
+  another real root within ``near_tolerance`` (1e-3, relative), is taken for
+  one of two that nearly coincide, just outside ``cluster_tolerance``, and
+  the two are solved again as a cluster. At a pose of the Stanford arm with
+  two roots 1e-5 to 1e-4 apart, two of the eight configurations had been
+  lost, the pose's own among them; all eight now come back. About one pose
+  in two thousand of that arm was affected.
+* The papers moved to ``paper/``: ``paper/general_6r`` and
+  ``paper/parametric_cost``, each ready for arXiv with ``make arxiv``.
+
 0.4.0
 =====
 
@@ -356,7 +369,7 @@ as Humble.
 =====
 
 Three parameters. The parametric path now solves a tool position for three
-joints, which is every arm the counting admits. See ``doc/parametric_cost.pdf``.
+joints, which is every arm the counting admits. See ``paper/parametric_cost/parametric_cost.pdf``.
 
 .. rubric:: Exactness
 

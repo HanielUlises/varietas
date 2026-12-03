@@ -115,6 +115,42 @@ void returns_its_own_configuration(const varietas::chain<rational>& robot) {
 
 TEST(Prismatic, TheStanfordArm) { returns_its_own_configuration(varietas_test::stanford_arm()); }
 
+// A pose of the Stanford arm whose kept joint has two real roots 1e-5 to
+// 1e-4 apart, relative: just outside cluster_tolerance, each was taken alone,
+// its kernel vector mixed the two configurations, and both were rejected,
+// six of eight coming back without the pose's own. The two are taken again
+// as a cluster, which separates them.
+TEST(Prismatic, TwoRootsThatNearlyCoincideAreSeparated) {
+  const auto robot = varietas_test::stanford_arm();
+  std::string why;
+  const auto solver = varietas::ik::general_6r_solver::build(robot, &why);
+  ASSERT_TRUE(solver) << why;
+  const std::vector<double> q{2.5704880202583773, 0.9945471064005682, -0.19987175630392434,
+                              -1.8738104709576253, -0.42782727256274056, -0.081075789047931668};
+  const auto arm = varietas::chain_cast<double>(robot);
+  const auto t = varietas::forward_kinematics(arm, q);
+  double p[3], r[9];
+  for (int i = 0; i < 3; ++i) {
+    p[i] = t.translation()[i];
+    for (int j = 0; j < 3; ++j) {
+      r[3 * i + j] = t.rotation()(i, j);
+    }
+  }
+  double out[6 * 32];
+  const int found = solver->solve(p, r, out, 32);
+  EXPECT_EQ(found, 8);
+  bool own = false;
+  for (int k = 0; k < found; ++k) {
+    double far = 0.0;
+    for (int i = 0; i < 6; ++i) {
+      const double g = out[6 * k + i] - q[i];
+      far = std::max(far, std::abs(arm.joints()[i].type == varietas::joint_type::prismatic ? g : std::remainder(g, 2 * pi)));
+    }
+    own = own || far < 1e-6;
+  }
+  EXPECT_TRUE(own);
+}
+
 TEST(Prismatic, AGeneralArmWithASlidingJoint) {
   returns_its_own_configuration(varietas_test::general_prismatic_six());
 }
