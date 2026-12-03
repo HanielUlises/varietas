@@ -1,5 +1,5 @@
 # key configurations complete exact build_s random_median_us random_p99_us random_missed random_none random_worst regular_poses regular_median_us regular_missed regular_worst singular_poses singular_median_us singular_none singular_worst random_backup random_nudged regular_nudged
-general 16 36 12 1.70 95.5 124.2 1 0 1.6e-11 2000 96.6 0 1.6e-11 0 0.0 0 0.0e+00 1 10 0
-ur 8 10 6 0.59 124.8 149.5 0 0 1.3e-11 2000 193.2 0 6.5e-09 1000 516.7 0 1.2e-08 12 6 992
-industrial 8 22 6 2.92 136.8 217.5 1 0 7.4e-09 2000 168.9 0 1.3e-11 1000 1032.7 0 4.0e-09 43 66 278
-skewed 8 12 0 1.75 106.3 125.0 0 0 1.8e-11 2000 104.5 0 1.8e-11 0 0.0 0 0.0e+00 2 1 0
+general 16 36 12 1.70 95.0 124.3 1 0 1.6e-11 2000 95.9 0 1.6e-11 0 0.0 0 0.0e+00 1 10 0
+ur 8 10 6 0.58 121.9 143.5 0 0 1.3e-11 2000 145.1 0 6.5e-09 1000 494.1 0 1.2e-08 12 6 992
+industrial 8 22 6 2.96 134.9 252.7 1 0 7.4e-09 2000 162.8 0 1.3e-11 1000 992.5 0 4.0e-09 43 66 278
+skewed 8 12 0 1.68 103.3 122.0 0 0 1.8e-11 2000 102.8 0 1.8e-11 0 0.0 0 0.0e+00 2 1 0

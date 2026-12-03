@@ -343,6 +343,18 @@ commanded to has an infinite tangent. The eigenproblem is posed on the turned ro
 eigenvectors $c$, which do not depend on the chart, are carried back through $K$ itself. A cluster is
 accounted for when it yields a configuration for each of its roots.
 
+\paragraph{Roots that nearly coincide.} Two roots can also lie just outside the tolerance within which
+they are gathered, close enough that the matrix shifted towards one is nearly singular along the kernel
+vectors of both. Inverse iteration from either then returns a vector that mixes the two configurations'
+monomials, Newton's steps from it need not reach the pose, and both roots are rejected; on a cut that
+is not exact, rejected roots are expected and do not mark the pose for the nudged solve, and a nudged
+pose would have the same near pair. So a simple root that reaches no configuration, with another real
+root within $10^{-3}$ of it, relative, is solved again with every real root linked to it by gaps of at
+most that size, as one cluster, by the block inverse iteration and separation above; a root of the
+group that had already given a configuration gives the same one again and is not repeated, and a group
+that is not accounted for marks the pose for the nudged solve. This is done only after such a
+failure, so the tolerance for gathering clusters stays at $10^{-5}$.
+
 \paragraph{Singular poses and nudged solves.}
 \label{sec:nudge}
 At a singular pose the configurations form a curve, and the eigenproblem sees roots that coincide and do
