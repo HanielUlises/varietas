@@ -1,0 +1,4 @@
+# held build_s median_us p99_us poses missed worst description
+1 1.63 99.1 127.2 2000 0 1.7e-11 "solved by elimination with the free joints held"
+4 1.66 108.8 135.2 2000 0 1.5e-11 "solved by elimination with the free joints held"
+7 1.64 102.0 129.3 2000 0 1.6e-11 "solved by elimination with the free joints held"

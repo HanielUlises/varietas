@@ -1,0 +1,5 @@
+# key configurations elimination_median elimination_p99 elimination_worst refined_median refined_worst
+general 7034 3.71e-11 1.38e-08 5.14e-06 5.27e-16 1.51e-11
+ur 14164 4.62e-10 2.06e-07 5.96e-05 3.33e-16 1.05e-11
+industrial 15164 3.94e-10 6.37e-07 3.49e-01 3.33e-16 1.35e-11
+skewed 12978 1.21e-10 3.71e-08 1.08e-04 3.89e-16 1.80e-11

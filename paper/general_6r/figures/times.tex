@@ -1,0 +1,22 @@
+\documentclass[border=2pt]{standalone}
+\input{style}
+\begin{document}
+\begin{tikzpicture}
+\begin{axis}[
+  width=11cm, height=6cm, xmode=log, xmin=60, xmax=1000,
+  xlabel={time of one query (\textmu s)}, ylabel={fraction of poses},
+  ymin=0, ymax=1.02, log basis x=10,
+  xtick={60,100,200,500,1000}, xticklabels={60,100,200,500,1000},
+  legend pos=south east,
+]
+\addplot[armgeneral] table {../data/times_general.dat};
+\addlegendentry{general}
+\addplot[armur] table {../data/times_ur.dat};
+\addlegendentry{Universal Robots shape}
+\addplot[armindustrial] table {../data/times_industrial.dat};
+\addlegendentry{industrial, spherical wrist}
+\addplot[armskewed] table {../data/times_skewed.dat};
+\addlegendentry{spherical wrist, skewed axes}
+\end{axis}
+\end{tikzpicture}
+\end{document}

@@ -1,0 +1,29 @@
+\documentclass[border=2pt]{standalone}
+\input{style}
+% Each cut's roots of det Sigma beyond the substitution's factors, at the
+% formulation's first pose modulo its prime, against the arm's configurations
+% (dashed). A cut whose Sigma is singular for every x, or whose right side's
+% columns are dependent, is a cross on the axis.
+\newcommand{\cutpanel}[3]{%
+  \nextgroupplot[title={#2}, title style={font=\small}]
+  \addplot[rulegray, densely dashed, line width=0.6pt, domain=-1:36, samples=2] {#3};
+  \addplot[only marks, mark=*, mark size=1.4pt, poseblue, restrict y to domain=0:40]
+    table[x=cut, y=roots] {../data/cuts_#1.dat};
+  \addplot[only marks, mark=x, mark size=2.2pt, jointred, restrict y to domain=-0.5:0.5]
+    table[x=cut, y expr={\thisrow{roots} < 0 ? 0 : 99}] {../data/cuts_#1.dat};
+}
+\begin{document}
+\begin{tikzpicture}
+\begin{groupplot}[
+  group style={group size=2 by 2, horizontal sep=1.9cm, vertical sep=2.3cm},
+  width=6.6cm, height=4.4cm, xmin=-1, xmax=36, ymin=-1, ymax=28, clip=false,
+  xtick={0,6,12,18,24,30,35}, ytick={0,8,16,24},
+  xlabel={cut}, ylabel={roots of $\det\Sigma$},
+]
+\cutpanel{general}{general, 16 configurations}{16}
+\cutpanel{ur}{Universal Robots shape, 8}{8}
+\cutpanel{industrial}{industrial, spherical wrist, 8}{8}
+\cutpanel{skewed}{spherical wrist, skewed axes, 8}{8}
+\end{groupplot}
+\end{tikzpicture}
+\end{document}

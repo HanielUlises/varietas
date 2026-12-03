@@ -1,0 +1,28 @@
+\documentclass[border=2pt]{standalone}
+\input{style}
+% How far each configuration's pose is from the target: as the eigenproblem
+% and back-substitution give it, and after Newton's steps.
+\newcommand{\accpanel}[2]{%
+  \nextgroupplot[title={#2}, title style={font=\small}]
+  \addplot[const plot, fill=poseblue!25, draw=poseblue, line width=0.6pt]
+    table[x index=0, y index=1] {../data/accuracy_#1.dat} \closedcycle;
+  \addplot[const plot, fill=jointred!25, draw=jointred, line width=0.6pt, fill opacity=0.8]
+    table[x index=0, y index=2] {../data/accuracy_#1.dat} \closedcycle;
+}
+\begin{document}
+\begin{tikzpicture}
+\begin{groupplot}[
+  group style={group size=2 by 2, horizontal sep=1.9cm, vertical sep=2.3cm},
+  width=6.6cm, height=4.4cm, xmin=-17, xmax=-2, ymin=0,
+  xtick={-16,-12,-8,-4},
+  xticklabels={$10^{-16}$,$10^{-12}$,$10^{-8}$,$10^{-4}$},
+  xlabel={pose error}, ylabel={configurations},
+  scaled y ticks=false, yticklabel style={/pgf/number format/fixed},
+]
+\accpanel{general}{general}
+\accpanel{ur}{Universal Robots shape}
+\accpanel{industrial}{industrial, spherical wrist}
+\accpanel{skewed}{spherical wrist, skewed axes}
+\end{groupplot}
+\end{tikzpicture}
+\end{document}

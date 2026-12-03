@@ -1,0 +1,27 @@
+% Shared by the figures: the colours of tools/figures, thin grey rules,
+% Latin Modern throughout, as in the paper.
+\usepackage{lmodern}
+\usepackage[T1]{fontenc}
+\usepackage{pgfplots}
+\usepgfplotslibrary{groupplots}
+\pgfplotsset{compat=1.17}
+\definecolor{ink}{HTML}{1A1A1A}
+\definecolor{jointred}{HTML}{C02026}
+\definecolor{poseblue}{HTML}{1F569E}
+\definecolor{algpurple}{HTML}{5C348A}
+\definecolor{rulegray}{HTML}{8A8A90}
+\definecolor{faint}{HTML}{D8D8DC}
+\pgfplotsset{
+  every axis/.append style={
+    axis line style={rulegray, line width=0.4pt},
+    tick style={rulegray, line width=0.4pt},
+    tick align=outside, axis x line*=bottom, axis y line*=left,
+    label style={font=\small}, tick label style={font=\footnotesize},
+    legend style={draw=none, font=\footnotesize, fill=none},
+    legend cell align=left,
+  },
+  armgeneral/.style={poseblue, line width=1.1pt},
+  armur/.style={jointred, line width=1.1pt},
+  armindustrial/.style={algpurple, line width=1.1pt},
+  armskewed/.style={ink, line width=1.1pt, densely dashed},
+}

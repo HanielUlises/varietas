@@ -1,0 +1,683 @@
+\pdfoutput=1
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+
+\theoremstyle{plain}
+\newtheorem{proposition}{Proposition}
+\theoremstyle{remark}
+\newtheorem{remark}[proposition]{Remark}
+
+\newcommand{\QQ}{\mathbb{Q}}
+\newcommand{\FF}{\mathbb{F}}
+\newcommand{\RR}{\mathbb{R}}
+\newcommand{\us}{\,\textmu s}
+\DeclareMathOperator{\tr}{tr}
+
+\input{numbers}
+
+\title{\bfseries Inverse kinematics of general six-joint arms\\
+by an elimination prepared exactly for the arm}
+\author{Haniel Ulises Vasquez Morales}
+\date{3 December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+The inverse kinematics of a six-joint arm at a full pose has up to sixteen solutions, and an arm with
+no special geometry is not solved in closed form. The elimination of Raghavan and Roth, as Manocha and Canny
+arranged it numerically, reduces the problem to a $12\times12$ matrix polynomial of degree two in the
+half-angle tangent of one joint. We formulate that elimination in the frames of the robot description
+rather than in Denavit--Hartenberg frames, which are not rational in general, so that the arm's half
+of every matrix is computed exactly over $\QQ$ from the description, once. Of the 36 ways to cut the
+loop of the arm, many leave the determinant identically zero on the arms people build, and others
+have roots that are no solution; each cut is therefore judged modulo a prime against the number of
+configurations read off a Gr\"obner basis of the arm's own pose ideal. A query interpolates the pose's
+half from nine evaluations of a two-joint chain and solves a $24\times24$ companion eigenproblem. We
+describe how the solver treats the poses at which the generic argument fails, those at which roots
+coincide, a joint is at a half turn, or the configurations form a curve, and its extension to sliding
+joints and to arms of more than six joints with some held. On four test arms, at $20\,000$ random poses
+each, the median query takes \GenRmed\ to \IndRmed\us\ on one core and every configuration returned
+reaches its pose within $2\times10^{-8}$. On the general arm, for which IKFast generates no solver,
+the elimination returns the configuration that made the pose at every pose of $20\,000$ that is not
+near a singularity, and the same holds at every regular pose of a grid of quarter turns. The solver is
+part of an open-source library, and a generated header carries it with Eigen as its only dependency.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:introduction}
+
+A pose of the tool is six equations in the joint values of an arm, so an arm of six joints reaches a
+general pose in finitely many configurations. For six revolute joints there are at most sixteen, and
+an arm of no special shape attains sixteen~\cite{primrose1986,leeliang1988}. Most industrial arms are
+built so that the count is at most eight and the problem splits, because their last three axes meet in
+a point and the position of that point depends on the first three joints
+alone~\cite{pieper1968}. Many arms are not built so. An arm of the shape Universal Robots build has
+three parallel axes and a wrist whose axes are offset, an arm of seven joints with one held need not
+have any shape that splits, and an arm whose description has been measured rather than drawn has
+none.
+
+For an arm with no structure to split along, several methods are established. A homotopy from a
+generic arm of the same kind tracks every solution~\cite{wamplermorgan1991}. Raghavan and Roth
+eliminated five of the six joints in closed form, leaving a univariate polynomial of degree
+sixteen~\cite{raghavanroth1993}, and Manocha and Canny kept the elimination as a matrix polynomial
+and solved it as an eigenproblem, which is better conditioned than expanding the
+determinant~\cite{manochacanny1994}. Husty, Pfurner and Schr\"ocker formulate the problem in kinematic
+image space~\cite{husty2007}. IKFast~\cite{diankov2010}, the code generator
+MoveIt's documentation describes, searches for a closed form by symbolic manipulation and falls back
+to Raghavan and Roth's equations. On the general six-joint arm of this paper it abandoned those as too
+complex and generated no solver, after 43 minutes, and after 46 with the version of its symbolic
+library that MoveIt's IKFast script pins (Section~\ref{sec:ikfast}).
+
+This paper describes how the elimination is prepared and solved in the varietas library, which is
+written for robot descriptions as ROS supplies them, and measures it. Four things distinguish it from
+the formulations cited. The elimination is written in the frames of the description and not in
+Denavit--Hartenberg frames, whose parameters involve the sine of the angle between two skew axes and
+are irrational when the axes are rational; the arm's half of each matrix is then computed exactly over
+$\QQ$ (Section~\ref{sec:elimination}). The cut of the loop is not taken from a textbook but chosen for
+the arm, by comparing the degree of each cut's determinant modulo a prime with the number of
+configurations read off a Gr\"obner basis of the arm (Section~\ref{sec:cuts}). The query handles,
+with measured cost, the poses at which the generic argument fails (Section~\ref{sec:failures}).
+Sliding joints, held joints and generated headers use the same kernel (Section~\ref{sec:extensions}).
+Section~\ref{sec:evaluation} measures the solver on four arms of different shapes, two with sliding
+joints and one of seven joints, and Section~\ref{sec:ikfast} compares it with IKFast. The library is
+available under the Apache License~2.0 at \url{https://github.com/HanielUlises/varietas}, and
+Appendix~\ref{app:repro} gives the programs that produce every number and figure reported.
+
+The elimination is the library's route for arms that admit no closed form. Where an arm does admit
+one, a spherical wrist after any three turns by Pieper's quartic written without Denavit--Hartenberg
+parameters, or three parallel axes followed by two that meet, the library solves it in closed form in
+3 to 8\us\ instead. Those forms are context here and are described only in
+Section~\ref{sec:closed}.
+
+\section{The elimination in the frames of the description}
+\label{sec:elimination}
+
+\subsection{The loop and the cut}
+
+Let the arm have joints $1,\dots,6$. Joint $i$ has a fixed placement $O_i \in SE(3)$, the transform from
+the frame of joint $i-1$ to that of joint $i$ at zero, and an axis $a_i$, a unit vector in its own
+frame; turning it by $q_i$ applies $R_i(q_i)$, the rotation about $a_i$ through the frame's origin. A
+tool transform $O_7$ follows the last joint. The arm reaches a pose $T$ when
+\begin{equation}
+  O_1R_1\,O_2R_2\,O_3R_3\,O_4R_4\,O_5R_5\,O_6R_6\,O_7 = T .
+  \label{eq:loop}
+\end{equation}
+All of $O_i$, $a_i$ and $O_7$ come from the description. Where the description is a URDF, whose
+numbers are decimals, the library recovers them exactly over $\QQ$ by approximating each rotation's
+quaternion, divided by its largest entry, and each length by rationals of bounded denominator, and
+reports how far each moved; nothing below assumes they take any special form.
+
+Choose a joint $k$ to remove, with three joints before it, $k\in\{4,5,6\}$ when the loop is read from
+the base or the same three when it is read from the tool. Moving everything but those three joints and
+$O_k$ to the right of~\eqref{eq:loop} gives
+\begin{equation}
+  O_{k-3}R_{k-3}\,O_{k-2}R_{k-2}\,O_{k-1}R_{k-1}\,O_k \;=\; \mathrm{rest}^{-1}\,R_k^{-1},
+  \label{eq:cut}
+\end{equation}
+where $\mathrm{rest}$ holds the two remaining joints, their placements, the tool and $T^{-1}$, cyclically
+arranged. The rotation $R_k$ fixes the origin of its frame and its axis, so applying both sides
+of~\eqref{eq:cut} to the point $p = 0$ and the direction $l = a_k$ of that frame removes $q_k$. Of the
+point and direction so obtained, Raghavan and Roth form fourteen quantities,
+\begin{equation}
+  p,\quad l,\quad p\cdot p,\quad p\cdot l,\quad p\times l,\quad (p\cdot p)\,l - 2(p\cdot l)\,p,
+  \label{eq:quantities}
+\end{equation}
+three, three, one, one, three and three of them, and equate their values on the two sides.
+
+\subsection{The degree bound without Denavit--Hartenberg frames}
+
+On the left of~\eqref{eq:cut} each of the fourteen quantities is of degree at most one in
+$(\cos q_j, \sin q_j)$ for each of the three joints, and on the right in those of each of the other
+two. Raghavan and Roth prove this in Denavit--Hartenberg frames~\cite{raghavanroth1993}. Those frames
+place each axis along $z$ and each common normal along $x$, and their parameters include the cosine and
+sine of the angle between consecutive axes, which for two skew axes with rational directions is in
+general a square root. A formulation that needs them gives up exactness before it starts.
+
+The bound does not need them. A rotation preserves dot and cross products, so the first five
+quantities transform as vectors and scalars do, and a product of rotations about fixed axes is of
+degree one in each joint's cosine and sine. A translation $t$ applied to $p$ changes the last quantity
+by terms of the form $(t\cdot Qw)\,Qu - (t\cdot Qu)\,Qw$ with $Q$ a product of rotations, and the
+identity
+\begin{equation}
+  (t\cdot Qw)\,Qu - (t\cdot Qu)\,Qw = t\times Q(u\times w)
+\end{equation}
+brings these back to degree one in each joint of $Q$. The bound therefore holds in whatever frames the
+description uses. Each quantity on the left is then determined by its values at three angles of each
+joint, and we take $0$, $\pi/2$ and $\pi$, whose cosines and sines are exact in any field. For one joint,
+a function $f = \alpha\cos q + \beta\sin q + \kappa$ has
+\begin{equation}
+  \kappa = \tfrac12\bigl(f(0)+f(\pi)\bigr),\qquad
+  \alpha = \tfrac12\bigl(f(0)-f(\pi)\bigr),\qquad
+  \beta = f(\pi/2) - \kappa,
+\end{equation}
+and three joints need $27$ evaluations of a three-joint chain. Over $\QQ$, with the placements of the
+description, this gives the left side as an exact $14\times27$ tensor, computed when the solver is built.
+At a query the same interpolation, in doubles, gives the right side from nine evaluations of the
+two-joint chain composed with the pose.
+
+\subsection{From fourteen equations to a matrix polynomial}
+
+The right side is linear in the nine products of $(\cos q_r, \sin q_r, 1)$ over its two joints, a
+$14\times9$ matrix $N$ whose last column, the product of the two constants, holds what does not depend
+on either joint. Let $N'$ be its first eight columns. Where $N'$ has full rank, its left null space has
+dimension six, and a basis $W\in\RR^{6\times14}$ of it gives six equations
+\begin{equation}
+  W\bigl(L(q_{k-3},q_{k-2},q_{k-1}) - N_{\cdot,9}\bigr) = 0
+  \label{eq:six}
+\end{equation}
+in the three joints of the left side alone, where $L$ is the left tensor contracted with the three
+joints' $(\cos,\sin,1)$. At a query $W$ is the last six columns of the orthogonal factor of a
+Householder QR factorisation of $N'$.
+
+One of the three joints is kept as the unknown, with $x = \tan(q/2)$, and the other two are written in
+their half-angle tangents $x_a, x_b$. After clearing the denominators $1+x^2$, $1+x_a^2$ and $1+x_b^2$,
+each equation of~\eqref{eq:six} is of degree at most two in each of $x_a$ and $x_b$, nine monomials
+$x_a^ix_b^j$, with coefficients of degree two in $x$. Multiplying the six equations by $x_a$ gives six
+more, and the twelve together are linear in the twelve monomials $m = (x_a^ix_b^j)_{i\le3,\,j\le2}$:
+\begin{equation}
+  \Sigma(x)\,m = 0,\qquad \Sigma(x) = S_0 + S_1x + S_2x^2,\qquad S_i\in\RR^{12\times12}.
+  \label{eq:sigma}
+\end{equation}
+At every configuration that reaches the pose, the kept tangent $x$ makes $\Sigma(x)$ singular and the
+configuration's monomials span its kernel. Each row is scaled to unit size, which changes neither the
+roots nor the kernel. The choices are which joint to remove (three, with the loop read either way, so
+six), which of the three on the left to keep (three) and which of the other two multiplies the six
+equations (two), 36 cuts in all.
+
+\section{Choosing the cut for the arm}
+\label{sec:cuts}
+
+A cut is sound for an arm when $\det\Sigma(x)$ is not identically zero, and then its roots include the
+kept tangent of every configuration. On a general arm every cut is sound. On the arms people build
+many are not, and the textbook cut, removing the sixth joint and keeping the third, is among them on
+both an arm of the Universal Robots shape and one with a spherical wrist. A sound cut can also have
+roots that are no configuration, which a query must then carry to a candidate and discard.
+
+The cuts are therefore judged for the arm when the solver is built. The number $n$ of configurations
+at a general pose is the dimension of the quotient of the polynomial ring by the arm's saturated pose
+ideal at a random pose; we compute it modulo the prime $p = 2^{31}-19$ at a pose whose joint tangents
+are random elements of $\FF_p$, by one F4 run~\cite{faugere1999} on the pose equations with the chain
+split at its middle, the inverse of the second half being again a chain, which takes from under a second to eleven seconds on the arms of
+Section~\ref{sec:evaluation} and is nearly all of the time to build a solver. For each cut, $\det\Sigma(x)$ is computed over $\FF_p$ at the
+same pose and at a second one, stripped of the factors $1+x^2$ that the substitution introduces, and
+its degree $d$ compared with $n$. A cut is \emph{complete} when $d \ge n$ at both poses and $d$ is the
+same at both, and \emph{exact} when $d = n$. Exact cuts come first, then the rest by $d$.
+
+The count and the judgement are right unless the prime or the random pose is special. Both are values
+of polynomials with integer coefficients at random points, and by the Schwartz--Zippel
+lemma~\cite{schwartz1980} the probability of a wrong verdict is bounded by the degrees involved over
+the size of the field, $p \approx 2.1\times10^9$, as for the modular lifting of Gr\"obner bases
+generally~\cite{arnold2003}. It is not zero, and the solver is correct with high probability rather
+than certainly in that respect.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{figures/cuts.pdf}
+  \caption{The 36 cuts of each test arm. A dot is a sound cut and its height the degree of
+  $\det\Sigma$ beyond the factors $1+x^2$, against the number of configurations (dashed). A cross on
+  the axis is a cut whose $\Sigma$ is singular for every $x$, or whose right side has dependent
+  columns. A dot on the dashed line is an exact cut; a dot above it is complete and has roots that are
+  no configuration. Computed modulo $2^{31}-19$ at the first of the two poses of
+  Section~\ref{sec:cuts}.}
+  \label{fig:cuts}
+\end{figure}
+
+Figure~\ref{fig:cuts} shows the result on the four arms of Section~\ref{sec:evaluation}. On the general
+arm all 36 cuts are sound, and twelve are exact with sixteen roots; the other 24 have eight roots
+beyond the configurations. On the arm of the Universal Robots shape only ten are sound and six exact.
+On the arm with a spherical wrist and skewed axes twelve are sound and none is exact, eight with
+sixteen roots and four with twenty, so its solver always carries at least eight roots that reach no
+configuration and discards them by the pose. Among the complete cuts, the solver
+keeps up to three whose right sides differ, chosen by running every complete cut on 64 random poses
+and ranking them by how often the pose's own configuration was missed, then by how often the fallback
+of Section~\ref{sec:nudge} was needed, then by $d$ and then by the error before refinement.
+
+\section{A query}
+\label{sec:query}
+
+\paragraph{The chart.} The roots of $\det\Sigma(x)$ are found as eigenvalues. Eigen's QZ
+algorithm~\cite{molerstewart1973} on the $24\times24$ pencil that~\eqref{eq:sigma} linearises to takes
+\QZTime\us\ on our machine against \EigTime\us\ for its ordinary eigensolver on a $24\times24$
+matrix without eigenvectors, so the solver forms the companion matrix, which needs the leading
+coefficient inverted. $S_2$ is singular when a configuration has the kept joint at $\pi$, whose tangent
+is infinite. The problem is therefore posed in $y = \tan((q-q_0)/2)$ for an origin $q_0$ with
+$\tau = \tan(q_0/2)$. Then $x = (y+\tau)/(1-\tau y)$ and
+\begin{equation}
+  (1-\tau y)^2\,\Sigma(x) = C_0 + C_1y + Ly^2,\qquad
+  \begin{aligned}
+  C_0 &= S_0 + \tau S_1 + \tau^2S_2,\\
+  C_1 &= -2\tau S_0 + (1-\tau^2)S_1 + 2\tau S_2,\\
+  L &= \tau^2S_0 - \tau S_1 + S_2,
+  \end{aligned}
+\end{equation}
+and $L$ is singular exactly when a configuration has the kept joint at $q_0+\pi$. The origin is $0$
+unless $L$ is ill conditioned there, and otherwise the best conditioned of four others at angles no
+robot description is likely to favour. An origin whose eigenproblem does not converge gives way to the
+next. The companion matrix
+\begin{equation}
+  \begin{pmatrix} 0 & I \\ -L^{-1}C_0 & -L^{-1}C_1 \end{pmatrix}\in\RR^{24\times24}
+\end{equation}
+has the roots $y$ as eigenvalues, and those whose imaginary part is at most $10^{-3}(1+|y|)$ are taken
+as real; whether they were is settled later by the pose they reach.
+
+\paragraph{The other joints.} For a simple real root $y_r$, two steps of inverse iteration on
+$C_0+C_1y+Ly^2$ at a point $10^{-10}(1+|y_r|)$ from $y_r$ give its kernel vector $m$, since the matrix is
+singular to rounding along exactly that vector. The tangents $x_a$ and $x_b$ are ratios of entries of
+$m$ one power apart; of the several such ratios, the solver takes the pair of entries largest in size and
+reads the angle as $2\operatorname{atan2}$ of the pair, so that a joint at $\pi$ is a zero denominator
+and nothing worse. The two joints of the right side follow from the linear system they were eliminated
+from, $N'X = L(q) - N_{\cdot,9}$, solved in least squares by the same QR factorisation, whose solution
+holds their cosines and sines. With the other five joints known, \eqref{eq:loop} gives the rotation $R_k$, and the removed joint
+$q_k$ is the angle of that rotation about $a_k$.
+
+\paragraph{Refinement and acceptance.} Each candidate is taken towards the pose by up to eight Newton
+steps on the arm's own forward kinematics, each the minimum-norm least-squares step of the $6\times6$
+geometric Jacobian, so that near a singular pose the steps land on the curve of configurations rather
+than diverge. A candidate is accepted when its position is within $10^{-8}$ of the target relative to
+the arm's reach, taken as the sum of the lengths of its offsets, and its orientation within $10^{-8}$
+radians. The orientation error is the rotation vector of the small rotation taking the arm's frame to
+the target's, computed as half the sum of the cross products of corresponding columns, which is the
+sine of the angle about the axis; past a quarter turn the angle itself is used, since the sine falls
+again and vanishes at a half turn, where a frame half a turn off would otherwise be accepted. A root
+that does not reach the pose is discarded. Configurations within rounding of one already found are
+dropped, with angles compared modulo a whole turn.
+
+\section{Where the generic argument fails}
+\label{sec:failures}
+
+The argument of Section~\ref{sec:query} assumes that $N'$ has full rank, that the real roots of
+$\det\Sigma$ are simple, and that each is one configuration. Each assumption fails on a set of poses,
+and the poses robots are commanded to lie on those sets more often than random poses do.
+
+\paragraph{Backup cuts.} Where the eight columns of $N'$ are nearly dependent, a set of poses of
+codimension one for each cut, the six combinations are ill determined and $\Sigma$ is nearly singular
+for every $x$. The solver measures this from the QR factorisation, as the smallest diagonal entry of its
+triangular factor relative to the largest, and also checks the conditioning of $L$; below
+$10^{-3}$ for the first or above $10^{7}$ for the second, the pose is solved by the next cut as well,
+whose right side has other joints, and every configuration either finds is kept. Of $20\,000$ random
+poses this happened at \GenBackup\ of the general arm, \URBackup\ of the arm of the Universal Robots
+shape, \IndBackup\ of the industrial arm and \SkewBackup\ of the skewed wrist.
+
+\paragraph{Coinciding roots.} Several configurations can share the kept angle. At the symmetric poses
+robots are commanded to, a tool pointing straight down for example, this happens by accident, and on
+an arm with a symmetry it happens at every pose; on an arm whose first two axes meet and whose last
+three meet, as on the KUKA iiwa with one joint held when it is solved by elimination, the flip of the wrist leaves the arm's joints alone
+and the flip of the shoulder leaves the wrist's, so every root has multiplicity two. Then $\Sigma(y_r)$
+has a kernel of dimension $k$ holding each configuration's monomials, and no single vector of it is
+any of them.
+
+The solver gathers real roots within $10^{-5}$ of one another, relative, into clusters. For a cluster
+of $k$, a basis $K\in\RR^{12\times k}$ of the near-kernel comes from block inverse iteration, two
+solves of a block of $k$ fixed generic vectors with the matrix shifted slightly off the root, each
+followed by orthonormalisation. Inside
+the kernel the configurations are separated by the monomials' own shift structure. For a vector $m$ of
+monomials of one configuration and any $\lambda$,
+\begin{equation}
+  m_{i+1,j} + \lambda\,m_{i,j+1} = (x_a + \lambda x_b)\,m_{i,j},\qquad i\le2,\ j\le1,
+\end{equation}
+six equations. Writing $m = Kc$ and taking the six rows of $K$ on each side gives two $6\times k$
+matrices $K_\uparrow$ and $K_\downarrow$ with $K_\uparrow c = (x_a+\lambda x_b)K_\downarrow c$, and the
+eigenvectors of the $k\times k$ least-squares problem $K_\downarrow^{+}K_\uparrow$ are the configurations'
+coordinates $c$. The value $\lambda = (\sqrt5-1)/2$ separates configurations that share $x_a$ as well.
+
+That separation reads tangents off ratios of monomials, and fails when two configurations of a cluster
+have one of the other two joints at $\pi$, where both have that tangent infinite. The kernel is
+therefore first expressed in turned charts. A tangent $x = \alpha/\beta$ written as a binary form, and
+$x^i$ of degree $n$ as $\alpha^i\beta^{n-i}$, becomes
+$(\cos\phi\,\alpha - \sin\phi\,\beta)^i(\sin\phi\,\alpha+\cos\phi\,\beta)^{n-i}$, the tangent of the joint's
+half angle less $\phi$. Applying this to both tangents, with $\phi_a = 0.3827$ and $\phi_b = 0.7209$,
+is a fixed invertible $12\times12$ change of the monomials, under which no joint at an angle a robot is
+commanded to has an infinite tangent. The eigenproblem is posed on the turned rows, and the
+eigenvectors $c$, which do not depend on the chart, are carried back through $K$ itself. A cluster is
+accounted for when it yields a configuration for each of its roots.
+
+\paragraph{Singular poses and the nudge.}
+\label{sec:nudge}
+At a singular pose the configurations form a curve, and the eigenproblem sees roots that coincide and do
+not separate. The solver calls a pose \emph{clean} when every cluster is accounted for and, for an
+exact cut, no root was rejected. A pose that is not clean is solved again at a pose $10^{-4}$ away, in
+radians and in reaches, which is generic where the original is not, and each configuration found there
+is carried back by the steps of Levenberg and Marquardt~\cite{levenberg1944,marquardt1963}, whose damping
+falls after a step that helps and rises after one that does not, so that near a regular configuration
+they are Newton's. At a singular pose they land on the curve and give points of it. Of $20\,000$ random
+poses the nudged solve was needed at \GenNudged\ of the general arm, \URNudged\ of the arm of the
+Universal Robots shape, \IndNudged\ of the industrial arm and \SkewNudged\ of the skewed wrist. A pose on the boundary of the reachable poses can be nudged out of it, so a nudge that finds nothing gives
+way to the opposite one, then to nudges towards and away from the base, and then to one about another
+axis. On an arm of the Universal Robots shape the pose with the elbow straight and the wrist singular at
+once, its zero configuration among such poses, sits at a corner of the reachable poses that most
+nudges leave. There the roots rejected at the pose itself are what is left, near the curve but not near
+enough for Newton's steps, and they are carried there by the damped steps.
+
+What is returned at a singular pose is therefore a set of points of the curve of configurations, not
+the curve, and not necessarily the configuration that made the pose.
+
+\section{Other joints, and generated headers}
+\label{sec:extensions}
+
+\paragraph{Sliding joints.} A joint that slides by $d$ along its axis enters the fourteen quantities
+with degree at most two, by the identity of Section~\ref{sec:elimination}, since $p$ and $p\cdot l$ are
+linear in $d$, $p\cdot p$ is quadratic, and $(p\cdot p)\,l - 2(p\cdot l)\,p$ is quadratic once its cubic terms
+cancel. It is expanded on $(d, d^2, 1)$ where a turning joint has $(\cos,\sin,1)$, interpolated from
+$d = 1, 0, -1$, which are the cosines at $0, \pi/2, \pi$ and so come from the same evaluations. Kept as
+the unknown it enters $\Sigma$ as $d$ itself, without the factors $1+x^2$, and on the left it is read back
+as a ratio of monomials rather than an angle. The removed joint must turn, since it is a fixed point on
+its axis that removes it, so a cut that would remove a slide is skipped.
+
+\paragraph{Held joints.} A pose is six equations, so an arm of seven joints reaches it along a curve,
+and IKFast handles this by \emph{free joints}, held at values the caller gives. The solver does the
+same, folding each held joint at its value into the placement of the joint after it and solving the six
+that remain as above. The count and the cuts are decided once, with the held joints at
+random values. A cut whose left side contains no held joint's placement keeps its exact left tensor;
+any other has its left side interpolated in doubles at each query, as the right side always is.
+
+\paragraph{Headers.} The kernel, everything from the right side's interpolation to the acceptance
+test, is one header that includes Eigen and the C++ standard library and nothing of the rest of the
+library. A generated solver for an arm holds its exact left tensors, rounded to doubles, and its cut
+choices as data, and carries the kernel's own text, include guard and all, so that two generated
+solvers in one program share one copy. The tests compile generated headers as ordinary source and check
+that at every pose they return the same configurations as the solver in process to the last bit, since
+they hold the same doubles and do the same arithmetic.
+
+\section{Closed forms the library takes first}
+\label{sec:closed}
+
+The elimination is the fallback of the library's six-joint solver, which first tries closed forms,
+each decided over $\QQ$ on the exact chain. Written as a product of exponentials about the axes at the
+zero configuration rather than in Denavit--Hartenberg parameters, an arm whose last three axes meet at
+a wrist centre $C$ is solved by placing $C$ at the point $W$ the target fixes. When the second and
+third axes are parallel that takes a quadratic in the first joint and a planar arm, when the first two
+axes meet it takes the distance from the point where they meet, and otherwise it takes Pieper's
+quartic~\cite{pieper1968},
+which needs only the common perpendicular of the first two axes and so is rational in the
+description's frames as well. An arm with three parallel axes followed by two that meet, the shape of
+Universal Robots, has its own closed form. The same shapes read from the tool are solved as the arm
+reversed. On the arm of the Universal Robots shape, the closed form and the elimination return the same
+configurations at every one of 2000 random poses in the library's tests, and the closed forms take 3 to
+8\us\ where the elimination takes about a hundred. The evaluation below is of the elimination alone, on all
+four arms.
+
+\section{Evaluation}
+\label{sec:evaluation}
+
+\paragraph{Setup.} All times are of one call on one core of an Intel Core i7-10870H at 2.2\,GHz under
+Linux, compiled by GCC 11.4 with \texttt{-O2 -DNDEBUG} against Eigen 3.4, measured by the steady clock
+around the call. Poses are those of configurations with every joint drawn uniformly from
+$(-\pi,\pi]$, and sliding joints from $[-0.3, 0.3]$\,m; a \emph{symmetric} pose is that of a
+configuration with every joint at $-\pi/2$, $0$, $\pi/2$ or $\pi$. A configuration is the pose's own
+when every joint is within $10^{-6}$ of it, and a pose is \emph{singular} when the smallest singular
+value of its configuration's Jacobian is below $10^{-9}$. Pose errors are the largest entry of the
+difference of position, in metres, and of the rotation matrix, as computed by the library's own forward
+kinematics rather than the solver's. Every number below comes from the program of
+Appendix~\ref{app:repro} run once on that machine.
+
+\paragraph{The arms.} The \emph{general} arm has no two axes parallel and no three meeting, axes along
+rational directions that are not coordinate ones, and one placement that turns its frame; it has
+\GenConfigurations\ configurations at a general pose. The arm of the \emph{Universal Robots shape} has
+a base turning about $z$, three parallel axes and two more, each offset from the last, with the lengths
+of a common five-kilogram arm. The \emph{industrial} arm has a spherical wrist after two parallel axes,
+with the lengths of a common six-kilogram arm. The arm with a \emph{skewed wrist} has wrist axes that
+meet but are not orthogonal, along $(0,\frac35,\frac45)$ and $(\frac23,\frac13,\frac23)$, and a base
+displaced off its axis. The last three have \URConfigurations\ configurations. All four are given in
+the library's tests as exact rational chains.
+
+\begin{table}[htbp]
+  \centering
+  \caption{The four arms by elimination alone. Configurations at a general pose, from the Gr\"obner
+  basis modulo a prime; complete and exact cuts; time to build the solver, nearly all of it the F4 run.
+  Then the solve at $20\,000$ random poses: median and 99th centile of the time, poses at which the
+  configuration that made the pose was not returned, and the largest pose error of any configuration
+  returned.}
+  \label{tab:arms}
+  \smallskip
+  \small
+  \begin{tabular}{lrrrrrrrl}
+    \toprule
+    arm & conf. & complete & exact & build & median & 99th & missed & worst error \\
+    \midrule
+    general & \GenConfigurations & \GenComplete & \GenExact & \GenBuild\,s & \GenRmed\us & \GenRpnn\us & \GenRmissed & $\GenRworst$ \\
+    Universal Robots shape & \URConfigurations & \URComplete & \URExact & \URBuild\,s & \URRmed\us & \URRpnn\us & \URRmissed & $\URRworst$ \\
+    industrial & \IndConfigurations & \IndComplete & \IndExact & \IndBuild\,s & \IndRmed\us & \IndRpnn\us & \IndRmissed & $\IndRworst$ \\
+    skewed wrist & \SkewConfigurations & \SkewComplete & \SkewExact & \SkewBuild\,s & \SkewRmed\us & \SkewRpnn\us & \SkewRmissed & $\SkewRworst$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Random poses.} Table~\ref{tab:arms} gives the solve at random poses and
+Figure~\ref{fig:times} the distribution of its time. The median query takes \GenRmed\ to
+\IndRmed\us, and no random pose returned nothing. The general arm is the fastest although it has
+twice as many configurations. The tails of the distributions are mostly the poses solved by a backup
+cut or nudged, whose counts are given in Section~\ref{sec:failures}. The missed poses are discussed below.
+Figure~\ref{fig:counts} gives how many configurations the poses returned. On the general arm the mean is \GenMean\ and the largest count \GenMost, of a possible
+sixteen.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.82\textwidth]{figures/times.pdf}
+  \caption{Distribution of the time of one query at $20\,000$ random poses of each arm, by elimination
+  alone.}
+  \label{fig:times}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{figures/counts.pdf}
+  \caption{How many configurations each of $20\,000$ random poses returned, which is the number of
+  real configurations there except near a singularity.}
+  \label{fig:counts}
+\end{figure}
+
+\paragraph{Misses near singular poses.} At \GenRmissed\ pose of the general arm and \IndRmissed\ of the
+industrial arm, of $20\,000$ each, the configuration that made the pose was not returned within
+$10^{-6}$ by the definition above. Both poses are within $4\times10^{-7}$ of singular, measured by the
+smallest singular value of the Jacobian against a largest near~2, and at both the solver returned a
+configuration $2$ to $3.5\times10^{-6}$ from the pose's own and reaching the pose within
+$2\times10^{-8}$. That is the distance a pose error near rounding allows at that conditioning, and no
+configuration was lost. \StanfordMissText
+
+\paragraph{Accuracy before refinement.} Figure~\ref{fig:accuracy} separates the elimination from
+Newton's steps. At $2000$ random poses of each arm solved cleanly by the first cut, it gives the pose
+error of every accepted configuration as the eigenproblem and back-substitution produced it, and after
+the steps. The median before refinement is $\GenAccElimMed$ on the general arm and $\URAccElimMed$ on
+the arm of the Universal Robots shape, and the 99th centile $\GenAccElimPnn$ and $\URAccElimPnn$; after
+refinement the median is $\GenAccNewtonMed$ and the worst $\GenAccNewtonWorst$ on the general arm. The
+elimination alone is therefore within a few digits of the answer at nearly every pose, and the steps,
+which converge quadratically from there, cost little.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{figures/accuracy.pdf}
+  \caption{Pose error of each accepted configuration as the elimination produced it (blue) and after
+  Newton's steps (red), at $2000$ random poses of each arm solved cleanly by its first cut, in bins of a
+  quarter of a decade.}
+  \label{fig:accuracy}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Symmetric poses, every joint at a multiple of a right angle, by elimination alone. Regular
+  poses: median time, poses at which the configuration that made the pose was not returned, and the
+  largest pose error. Singular poses: median time, poses at which nothing was returned, and the largest
+  pose error. The general arm and the skewed wrist have no singular configuration on this grid.}
+  \label{tab:symmetric}
+  \smallskip
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{lrrrlrrrl}
+    \toprule
+    & \multicolumn{4}{c}{regular} & \multicolumn{4}{c}{singular} \\
+    \cmidrule(lr){2-5}\cmidrule(lr){6-9}
+    arm & poses & median & missed & worst & poses & median & none & worst \\
+    \midrule
+    general & \GenRegposes & \GenRegmed\us & \GenRegmissed & $\GenRegworst$ & & & & \\
+    Universal Robots shape & \URRegposes & \URRegmed\us & \URRegmissed & $\URRegworst$ & \URSingposes & \URSingmed\us & \URSingnone & $\URSingworst$ \\
+    industrial & \IndRegposes & \IndRegmed\us & \IndRegmissed & $\IndRegworst$ & \IndSingposes & \IndSingmed\us & \IndSingnone & $\IndSingworst$ \\
+    skewed wrist & \SkewRegposes & \SkewRegmed\us & \SkewRegmissed & $\SkewRegworst$ & & & & \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Symmetric and singular poses.} Table~\ref{tab:symmetric} gives the same solve at poses of
+the grid of quarter turns, drawn at random from it with replacement, regular and singular poses
+counted apart. At every regular pose the configuration that made it was returned. The nudged solve,
+needed where some cluster of roots was not accounted for or an exact cut rejected a root, was needed
+at \URRegnudged\ of the arm of the Universal Robots shape and \IndRegnudged\ of the industrial arm,
+against \GenRegnudged\ of the general arm and \SkewRegnudged\ of the skewed wrist, which is what
+raises their medians. On the two arms with
+singular configurations on the grid every singular pose returned configurations, every one within
+$2\times10^{-8}$ of the pose, at a median cost of four to eight times a random pose's, which is the
+nudged solve and the damped steps. The library's test suite asserts the same on the whole grid,
+$4^6 = 4096$ configurations for each arm, through the solver that chooses the route, with the
+elimination as the control on arms that have no closed form.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Held and sliding joints, at 2000 random poses each: time to build, median and 99th centile
+  of a query, poses at which the configuration that made the pose was not returned, and the largest pose
+  error.}
+  \label{tab:extensions}
+  \smallskip
+  \small
+  \begin{tabular}{lrrrrl}
+    \toprule
+    arm & build & median & 99th & missed & worst \\
+    \midrule
+    general, seven joints, first held & \HeldABuild\,s & \HeldAMed\us & \HeldAPnn\us & \HeldAMissed & $\HeldAWorst$ \\
+    general, seven joints, fourth held & \HeldDBuild\,s & \HeldDMed\us & \HeldDPnn\us & \HeldDMissed & $\HeldDWorst$ \\
+    general, seven joints, last held & \HeldGBuild\,s & \HeldGMed\us & \HeldGPnn\us & \HeldGMissed & $\HeldGWorst$ \\
+    Stanford arm, one slide & \StanBuild\,s & \StanMed\us & \StanPnn\us & \StanMissed & $\StanWorst$ \\
+    general, one slide along a skew axis & \SlideBuild\,s & \SlideMed\us & \SlidePnn\us & \SlideMissed & $\SlideWorst$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Held and sliding joints.} Table~\ref{tab:extensions} gives a general arm of seven joints
+with its first, fourth or last joint held, solved at the value that made the pose, and two arms with
+a sliding joint, the Stanford arm, two turns and a boom before a spherical wrist, with
+\StanConfigurations\ configurations, and the general arm with its third joint sliding along its skew
+axis instead of turning about it, with \SlideConfigurations. A query on the arm of seven joints costs
+about what one on the general arm of six does.
+
+\section{Against IKFast}
+\label{sec:ikfast}
+
+The numbers in this section are quoted from the library's documentation, which records how they were
+measured (\texttt{docs/guide/ik\_types.rst} and \texttt{tools/vs\_ikfast}), and were not measured
+again for this paper. IKFast's solvers were generated by OpenRAVE~0.9 in the Docker image that the
+MoveIt IKFast tutorial uses, twice, with the image's sympy~0.7.4 and with sympy~0.7.1, which MoveIt's
+IKFast script pins, and each arm was given three hours. Both solvers were asked for 2000 random targets
+of the kind, built with \texttt{-O2} on one machine, and each answer was measured by the forward
+kinematics of the arm as built over $\QQ$.
+
+\begin{table}[htbp]
+  \centering
+  \caption{IKFast and the elimination on targets IKFast's closed-form search does not reach, quoted
+  from the library's documentation. The lower kinds are padded to six joints with virtual joints at
+  the tool and solved by the elimination. Counts are the targets of 2000 at which the configuration
+  that made the target came back.}
+  \label{tab:ikfast}
+  \smallskip
+  \small
+  \begin{tabular}{llp{5.2cm}l}
+    \toprule
+    kind & arm & IKFast & elimination \\
+    \midrule
+    full pose & general, 6 & no solver, after 43 minutes, and after 46 with sympy 0.7.1 & 91\us, 2000 \\
+    position and direction & general, 5 & no solver, after 20 minutes & 92\us, 2000 \\
+    ray & general, 4 & no solver & 92\us, 2000 \\
+    position, angle about $x$ or $y$ & general, 4 & no solver & 104\us, 2000 \\
+    position, angle about $z$ & general, 4 & a solver after 53 minutes that returns nothing, even at targets of its own forward kinematics & 107\us, 2000 \\
+    full pose & Kawada HIRO-NX & 256\us, 1837 & 117\us, 2000 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:ikfast} gives the cases in which IKFast's search for a closed form fails or falls back
+to its own elimination. On the general arm of six joints, the general arm cut to five, and the general
+arm cut to four for two of the three kinds of four-joint target, it generates no solver within the
+time allowed, with either sympy. On the general arm cut to four for a position and an angle about $z$
+it generates a solver that returns nothing. The Kawada HIRO-NX arm, as OpenRAVE models it, has no
+closed form, and IKFast's solver for it rounds the arm's numbers and solves a polynomial of high
+degree; it returns the configuration that made the target at 1837 targets of 2000, and the
+elimination at all 2000. The two return the same set of configurations at 1496 targets. On arms that
+do have a closed form, the KUKA KR6 R900, the ABB IRB 4600, the Kawasaki RS010N and the Franka Panda
+with its last joint held among them, IKFast's generated solvers and the library's closed forms of
+Section~\ref{sec:closed} return the same configurations at every one of 2000 random poses, at 2.4 to
+3.4\us\ for IKFast and 3.2 to 3.9\us\ for the library; the elimination is not used there.
+
+\section{Limitations}
+\label{sec:limitations}
+
+The number of configurations and the soundness of the cuts are decided modulo a prime at random poses
+and are right with high probability rather than certainly (Section~\ref{sec:cuts}).
+
+The solver works in doubles, and its acceptance test is a tolerance. At poses within about $10^{-7}$ of
+singular, two configurations can be closer than the solver's tolerances can separate, or a
+configuration can be returned a few millionths of a radian from where it is. At a singular pose it
+returns points of the curve of configurations, not the curve.
+
+A sliding joint cannot be the joint a cut removes, so an arm whose turning joints all fall where no
+complete cut removes them is refused, and the closed forms of Section~\ref{sec:closed} solve some of
+those. Two of IKFast's kinds, a rotation alone and a direction alone, need three virtual slides that
+leave every cut degenerate, and the library solves them in closed form instead.
+
+Arms of seven joints are parametrised by a held joint, as IKFast's are, and not by the angle of the
+plane of the elbow, which some planners would rather choose.
+
+The timings are of one machine and one compiler. Four arms of six joints, one of seven and two with a
+sliding joint were measured, chosen to cover the shapes that decide how the elimination behaves; they
+are not a sample of manipulators in use. The comparison with IKFast is quoted from measurements made
+for the library's documentation, on the arms listed there.
+
+\section{Conclusions}
+\label{sec:conclusions}
+
+The elimination of Raghavan and Roth does not need Denavit--Hartenberg frames, and without them the
+arm's half of it can be computed exactly from a robot description. Choosing the cut for the arm, by
+comparing each cut's determinant with the configuration count of the arm's own Gr\"obner basis modulo a
+prime, removes the dependence on a textbook cut, which is degenerate on the arm of the Universal Robots
+shape and on arms with a spherical wrist. A query is then
+a $24\times24$ eigenproblem, a few small linear solves and Newton's steps, about a tenth of a
+millisecond, and the poses at which this argument fails are treated by backup cuts, by separating
+coinciding roots inside the kernel in turned charts, and by solving at a nearby pose. On the general
+arm, which IKFast does not solve, every configuration came back at every random pose that is not near a
+singularity, and at every regular pose of the grid of quarter turns.
+
+\appendix
+\section{Reproduction}
+\label{app:repro}
+
+From the repository root, with the workspace built once by \texttt{colcon build}:
+\begin{verbatim}
+paper/general_6r/data/export.sh     # about eight minutes; writes data/*.dat
+python3 paper/general_6r/data/numbers.py
+make -C paper/general_6r            # figures, then main.pdf
+\end{verbatim}
+\noindent
+\texttt{export.cpp} builds each arm's solver from the chains in \texttt{varietas\_ik/test/arms.hpp} and
+writes every measurement the text, tables and figures use. The claims of
+Sections~\ref{sec:failures} and~\ref{sec:extensions} are asserted by the library's tests, in
+\texttt{varietas\_ik/test}:
+\begin{verbatim}
+test_general_6r_solver.cpp      test_closed_grid.cpp    test_ik_types_grid.cpp
+test_generated_general_6r.cpp   test_prismatic.cpp      test_redundant.cpp
+\end{verbatim}
+\noindent
+The programs that compare the solver with IKFast are in \texttt{tools/vs\_ikfast}, where
+\texttt{run.sh}, \texttt{typed\_run.sh} and \texttt{real\_run.sh} build and run them.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+\end{document}

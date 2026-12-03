@@ -1,0 +1,23 @@
+\documentclass[border=2pt]{standalone}
+\input{style}
+% How many configurations each of 20 000 random poses returned.
+\newcommand{\countpanel}[3]{%
+  \nextgroupplot[title={#2}, title style={font=\small}, xmax=#3]
+  \addplot[ybar, bar width=4pt, fill=poseblue!60, draw=poseblue]
+    table[x index=0, y index=1] {../data/counts_#1.dat};
+}
+\begin{document}
+\begin{tikzpicture}
+\begin{groupplot}[
+  group style={group size=2 by 2, horizontal sep=1.9cm, vertical sep=2.3cm},
+  width=6.6cm, height=4.4cm, xmin=-0.5, ymin=0,
+  xlabel={configurations returned}, ylabel={poses},
+  scaled y ticks=false, yticklabel style={/pgf/number format/fixed},
+]
+\countpanel{general}{general}{16.5}
+\countpanel{ur}{Universal Robots shape}{8.5}
+\countpanel{industrial}{industrial, spherical wrist}{8.5}
+\countpanel{skewed}{spherical wrist, skewed axes}{8.5}
+\end{groupplot}
+\end{tikzpicture}
+\end{document}
