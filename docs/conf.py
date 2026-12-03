@@ -38,6 +38,9 @@ html_title = "varietas"
 html_short_title = "varietas"
 html_static_path = ["_static"]
 html_css_files = ["custom.css"]
+# Two configurations of one arm meeting at the tool; layout.html adds the .ico
+# and touch icon for browsers that take no SVG.
+html_favicon = "_static/favicon.svg"
 
 html_theme_options = {
     "collapse_navigation": False,

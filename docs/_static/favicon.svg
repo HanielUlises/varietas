@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <!-- Two configurations of one two-link arm meeting at one tool position. -->
+  <rect width="32" height="32" rx="6" fill="#fff"/>
+  <path d="M11 28.5h10" stroke="#1a1a1a" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M16 26 L8.67 16.5 L16 7" fill="none" stroke="#2457a0" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M16 26 L23.33 16.5 L16 7" fill="none" stroke="#c4202a" stroke-width="2.2" stroke-linejoin="round"/>
+  <circle cx="8.67" cy="16.5" r="2.3" fill="#fff" stroke="#2457a0" stroke-width="1.8"/>
+  <circle cx="23.33" cy="16.5" r="2.3" fill="#fff" stroke="#c4202a" stroke-width="1.8"/>
+  <circle cx="16" cy="26" r="2.3" fill="#fff" stroke="#1a1a1a" stroke-width="1.8"/>
+  <circle cx="16" cy="7" r="2.4" fill="#1a1a1a"/>
+</svg>

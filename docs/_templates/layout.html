@@ -1,8 +1,11 @@
 {#- Open Graph and Twitter card tags, so that a link to the documentation
-    previews with the image in _static/og.png, which tools/figures/og.gp draws. -#}
+    previews with the image in _static/og.png, which tools/figures/og.gp draws;
+    and the tab icon for browsers that take no SVG. -#}
 {% extends "!layout.html" %}
 {% block extrahead %}
   {{ super() }}
+  <link rel="icon" href="{{ pathto('_static/favicon.ico', 1) }}" sizes="32x32" />
+  <link rel="apple-touch-icon" href="{{ pathto('_static/apple-touch-icon.png', 1) }}" />
   <meta property="og:title" content="varietas" />
   <meta property="og:description" content="Exact algebraic inverse kinematics for ROS 2: every configuration of an arm, by Gröbner bases and elimination." />
   <meta property="og:type" content="website" />
