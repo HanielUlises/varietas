@@ -21,7 +21,10 @@ Unreleased
   ``Solver.families`` in Python) names the pairs of joints whose axes lie on
   one line at a configuration, along which the configurations reaching the
   pose form a family of one parameter, as IKFast reports with a free
-  parameter (:doc:`guide/python`).
+  parameter (:doc:`guide/python`). ``family_tangent`` and ``walk_family``
+  find and walk a family of any shape on an arm of six joints, a shoulder
+  singularity among them, from the Jacobian's null direction and a corrected
+  step along it.
 * MoveIt plugin: of the joints an arm of seven or more could hold, sliding
   joints first and the first choice whose six take a closed form, decided
   from the geometry (``redundant_detail::closed_when_held``); and where the

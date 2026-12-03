@@ -78,7 +78,29 @@ the same way.
        for a, b, sign in solver.families(list(row)):
            print(f"{a} + {sign} * {b} is fixed; the rest is free")
 
-In C++ the same is ``varietas::ik::coincident_axes(arm, q)``, in
+Coincident axes are the commonest family but not the only one. An arm with
+no shoulder offset and its wrist centre on its first axis can turn that joint
+and keep the pose, the wrist making up the turn, with no two axes on one line.
+``family_tangent`` finds a family of any shape on an arm of six joints: at a
+singular configuration it steps along the Jacobian's null direction and
+corrects back to the pose by minimum-norm Newton steps, which converge where
+the configurations form a curve and stall where the solution is isolated, as
+with the elbow straight. ``walk_family`` goes along it, to a configuration
+reaching the pose within :math:`10^{-12}`, the solution IKFast gives in a free
+parameter.
+
+.. code-block:: python
+
+   if solver.family_tangent(q) is not None:
+       for t in (-1.0, -0.5, 0.5, 1.0):
+           other = solver.walk_family(q, t)   # the same pose, another configuration
+
+Over 5000 random configurations of each kind, it finds every shoulder family
+and every wrist family, and reports none at a straight elbow or a
+configuration of no special kind.
+
+In C++ the same are ``varietas::ik::coincident_axes(arm, q)``,
+``family_tangent(arm, q)`` and ``walk_family(arm, q, t)``, in
 ``varietas/ik/families.hpp``.
 
 Building

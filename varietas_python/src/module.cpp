@@ -242,6 +242,23 @@ class solver {
     return out;
   }
 
+  // The unit tangent of the family of configurations through q reaching
+  // q's pose, of any shape, or None: six joints only.
+  std::optional<std::vector<double>> family_tangent(const std::vector<double>& q) const {
+    if (q.size() != names_.size()) {
+      throw py::value_error("the arm has " + std::to_string(names_.size()) + " joints");
+    }
+    return varietas::ik::family_tangent(robot_, q);
+  }
+
+  // The configuration at arc length t along that family, or None.
+  std::optional<std::vector<double>> walk_family(const std::vector<double>& q, double t) const {
+    if (q.size() != names_.size()) {
+      throw py::value_error("the arm has " + std::to_string(names_.size()) + " joints");
+    }
+    return varietas::ik::walk_family(robot_, q, t);
+  }
+
   std::vector<std::string> joint_names() const { return names_; }
   std::vector<std::string> free_joints() const {
     std::vector<std::string> out;
@@ -293,6 +310,13 @@ PYBIND11_MODULE(_varietas, m) {
            "At a singular pose, the families of configurations q lies on: (joint_a, joint_b, sign) for "
            "each pair of joints whose axes lie on one line; moving joint_a by t and joint_b by "
            "-sign * t leaves the pose where it is, as IKFast's free parameter does.")
+      .def("family_tangent", &solver::family_tangent, py::arg("q"),
+           "The unit tangent of the family of configurations through q that reach q's pose, of any "
+           "shape (a shoulder singularity as well as coincident axes), or None where q is on none. "
+           "Six joints only.")
+      .def("walk_family", &solver::walk_family, py::arg("q"), py::arg("t"),
+           "The configuration at arc length t along the family through q, reaching q's pose within "
+           "1e-12, or None: the solution IKFast gives in a free parameter, walked to.")
       .def_property_readonly("joint_names", &solver::joint_names)
       .def_property_readonly("free_joints", &solver::free_joints)
       .def_property_readonly("description", &solver::description)

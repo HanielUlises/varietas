@@ -93,3 +93,15 @@ def test_a_singular_wrist_is_a_family():
     p, r = solver.forward(moved)
     assert np.max(np.abs(p - position)) < 1e-9 and np.max(np.abs(r - rotation)) < 1e-9
     assert solver.families([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]) == []
+
+
+def test_a_family_of_any_shape_can_be_walked():
+    solver = varietas.Solver.from_urdf(urdf('industrial_6r.urdf'), 'base_link', 'flange')
+    q = [0.4, -0.3, 0.7, 1.1, 0.0, -0.6]   # the wrist's middle joint at zero
+    assert solver.family_tangent(q) is not None
+    position, rotation = solver.forward(q)
+    there = solver.walk_family(q, 1.2)
+    p, r = solver.forward(there)
+    assert np.max(np.abs(p - position)) < 1e-10 and np.max(np.abs(r - rotation)) < 1e-10
+    assert max(abs(a - b) for a, b in zip(there, q)) > 0.5
+    assert solver.family_tangent([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]) is None
