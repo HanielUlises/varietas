@@ -1,0 +1,61 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+    Property Tree Widget:
+      Expanded: ~
+    Tree Height: 600
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Reference Frame: world
+      Cell Size: 0.5
+      Plane Cell Count: 28
+      Color: 200; 200; 200
+      Alpha: 0.45
+      Line Style:
+        Line Width: 0.03
+        Value: Lines
+    - Class: rviz_default_plugins/MarkerArray
+      Name: SolveAll
+      Enabled: true
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /varietas_markers
+  Global Options:
+    Background Color: 255; 255; 255
+    Fixed Frame: world
+    Frame Rate: 30
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Name: Current View
+      # From the front and a little to the side, the PUMA's shoulder at the
+      # centre, so that the configurations reaching left and right of the base
+      # and above and below the elbow all show.
+      Distance: 2.05
+      Focal Point:
+        X: 0.18
+        Y: 0.12
+        Z: 1.72
+      Pitch: 0.22
+      Yaw: 0.6
+      Target Frame: <Fixed Frame>
+    Saved: ~
+Window Geometry:
+  Displays:
+    collapsed: true
+  Hide Left Dock: true
+  Hide Right Dock: true
+  Height: 860
+  Width: 1600
+  X: 0
+  Y: 0

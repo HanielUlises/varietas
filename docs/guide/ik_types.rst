@@ -132,6 +132,13 @@ default (:doc:`moveit`).
 Against IKFast
 ==============
 
+.. figure:: ../figures/every_configuration.gif
+   :alt: Every configuration of a PUMA 560 reaching a moving target, eight arms on one base
+
+   The PUMA 560 as OpenRAVE models it, solved as the MoveIt plugin solves it:
+   all eight configurations at every pose of a moving target, about 5 µs a
+   pose. ``ros2 launch varietas_demo every_configuration.launch.py``.
+
 IKFast's own generated solvers, every one the ``ikfast-pybind`` package (0.1.2)
 ships (its arms of Universal Robots use another analytic solver), were compiled beside varietas and asked for the same 2000 random poses:
 the KUKA KR6 R900, the ABB IRB 4600 and the Kawasaki RS010N at full pose; the

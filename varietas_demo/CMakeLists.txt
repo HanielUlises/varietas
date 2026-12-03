@@ -73,7 +73,14 @@ target_link_libraries(solve_all_node varietas_urdf::varietas_urdf Eigen3::Eigen)
 target_include_directories(solve_all_node PRIVATE ${generated_dir})
 add_dependencies(solve_all_node general_header_target)
 
-install(TARGETS sweep_node branch_node solve_all_node DESTINATION lib/${PROJECT_NAME})
+# Every configuration of a real arm, the PUMA 560 as OpenRAVE models it,
+# solved in process by six_joint_solver, as the MoveIt plugin solves it.
+add_executable(every_configuration_node src/every_configuration_node.cpp)
+target_compile_features(every_configuration_node PRIVATE cxx_std_17)
+ament_target_dependencies(every_configuration_node rclcpp visualization_msgs urdf)
+target_link_libraries(every_configuration_node varietas_urdf::varietas_urdf Eigen3::Eigen)
+
+install(TARGETS sweep_node branch_node solve_all_node every_configuration_node DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY launch rviz urdf DESTINATION share/${PROJECT_NAME})
 
 ament_package()
