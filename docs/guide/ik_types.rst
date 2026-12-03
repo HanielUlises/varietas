@@ -332,6 +332,80 @@ returns fewer configurations than there are, 1.86 a target of 2. Where IKFast
 has no solver, MoveIt's IKFast plugin cannot be built for that arm and kind at
 all; the failures on the general arms are the same with either sympy.
 
+Real arms
+---------
+
+The robots OpenRAVE ships include models of real arms, and IKFast's solvers
+for them were generated in the same image, with sympy 0.7.1, each for the
+kind of target its users would ask of it and, for an arm of seven joints or
+more, holding the joints OpenRAVE's database chooses
+(``tools/vs_ikfast/generate_real.sh``). ``real_arms.py`` writes each arm as
+OpenRAVE holds it at its zero configuration; varietas builds the same arm
+from it over :math:`\Q`, solves it by the route its MoveIt plugin takes, and
+``real_run.sh`` asks both 2000 random targets.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 28 22 25 25
+
+   * - arm
+     - kind
+     - IKFast
+     - varietas
+   * - PUMA 560
+     - Transform6D
+     - 2.6 µs, 2000 of 2000
+     - 3.2 µs, 2000 of 2000, a shoulder pair and a wrist; the same set at all
+   * - Mitsubishi PA10, one joint held
+     - Transform6D
+     - 3.2 µs, 2000 of 2000
+     - 4.8 µs, 2000 of 2000; the same set at 1999
+   * - Barrett WAM, one held
+     - Transform6D
+     - 3.3 µs, 2000 of 2000
+     - 4.9 µs, 2000 of 2000; the same set at all
+   * - Schunk LWA3, one held
+     - Transform6D
+     - 3.2 µs, 1999 of 2000
+     - 4.9 µs, 2000 of 2000; the same set at 1998
+   * - PR2 arm, one held
+     - Transform6D
+     - 46 µs, 2000 of 2000
+     - 7.8 µs, 2000 of 2000, two parallel axes and a wrist; the same set at
+       1999
+   * - PR2 arm on its torso slide, two held
+     - Transform6D
+     - 4.7 µs, 2000 of 2000
+     - 111 µs, 2000 of 2000, by elimination; the same set at all
+   * - Kawada HIRO-NX arm
+     - Transform6D
+     - 256 µs, 1837 of 2000
+     - 117 µs, 2000 of 2000, by elimination; the same set at 1496
+   * - KUKA youBot arm
+     - TranslationDirection5D
+     - 17 µs, 1999 of 2000
+     - 106 µs, 2000 of 2000; the same set at 1999
+   * - Neuronics Katana
+     - TranslationDirection5D
+     - 7.9 µs, 2000 of 2000
+     - 83 µs, 2000 of 2000; the same set at all
+   * - PR2 head, HIRO-NX head
+     - Lookat3D
+     - 0.6 µs, 2000 of 2000
+     - 0.6 µs, 2000 of 2000; the same set at all
+
+Where varietas is slower, IKFast has found a closed form varietas does not
+have: the PR2's six on its torso slide begin with a slide along the first
+turn's axis, which no closed form here takes; and the youBot and the
+Katana, asked for a position and a direction, are padded to six joints whose
+last two do not meet, the youBot's by under a millimetre, and are eliminated.
+On the arms of seven joints, holding one between the six leaves the closed
+form to be prepared at each query. Where IKFast misses configurations, on the
+HIRO-NX arm, its solver rounds the arm's numbers.
+
+Side by side
+------------
+
 .. list-table::
    :header-rows: 1
    :widths: 34 33 33

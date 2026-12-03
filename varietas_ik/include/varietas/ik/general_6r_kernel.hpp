@@ -1545,9 +1545,9 @@ inline int solve_wrist_general(const data& d, const zero_frame& z, const double*
 // the reverse order.
 enum class closed_shape : int { none = 0, shoulder_pair = 1, parallel_pair = 2, general_arm = 3 };
 
-inline data reversed_data(const data& d) {
+// The arm taken from its tool, its geometry alone written into `r`.
+inline void reverse_geometry(const data& d, data& r) {
   const loop l = loop_of(d, true);
-  data r = d;
   for (int i = 0; i < 6; ++i) {
     for (int a = 0; a < 3; ++a) {
       for (int b = 0; b < 3; ++b) {
@@ -1564,6 +1564,11 @@ inline data reversed_data(const data& d) {
     }
     r.tool_translation[a] = l.tool.t[a];
   }
+}
+
+inline data reversed_data(const data& d) {
+  data r = d;
+  reverse_geometry(d, r);
   return r;
 }
 
@@ -1673,8 +1678,9 @@ inline bool is_held(const held_arm& h, int joint) {
 // The six-joint data with the held joints at `free_values`, radians, each
 // folded into the placement of the joint after it, or into the tool; the left
 // sides of the cuts that vary recomputed unless `cuts` is false.
-inline data hold(const held_arm& h, const double* free_values, bool cuts = true) {
-  data d = h.base;
+// The geometry alone, the placements, axes and tool, written into `d`;
+// nothing else of d is read or written.
+inline void hold_geometry(const held_arm& h, const double* free_values, data& d) {
   motion pending;
   int next = 0;
   int held = 0;
@@ -1708,6 +1714,11 @@ inline data hold(const held_arm& h, const double* free_values, bool cuts = true)
     }
     d.tool_translation[r] = tool.t[r];
   }
+}
+
+inline data hold(const held_arm& h, const double* free_values, bool cuts = true) {
+  data d = h.base;
+  hold_geometry(h, free_values, d);
   for (int k = 0; k < d.cut_count && cuts; ++k) {
     if (h.varies[k]) {
       compute_lhs(d, d.cuts[k]);
@@ -1763,12 +1774,28 @@ inline int solve_held(const held_arm& h, const double* free_values, const double
     }
     return written;
   }
-  const data d = hold(h, free_values, h.closed == 0);
   std::array<double, 6 * 32> six{};
-  const int found = h.closed != 0
-                        ? solve_closed(d, static_cast<closed_shape>(h.closed), h.closed_reversed,
-                                       position, rotation, six.data(), 8)
-                             : solve(d, position, rotation, six.data(), 32, opt, nullptr, rep);
+  int found = 0;
+  if (h.closed != 0) {
+    // The six's closed form at these held values. It reads the geometry alone,
+    // so only that is written, into arms kept for the thread, and the data's
+    // cuts, the bulk of it, are not copied at every query.
+    thread_local data held_six;
+    thread_local closed_arm scratch;
+    scratch.shape = static_cast<closed_shape>(h.closed);
+    scratch.reversed = h.closed_reversed;
+    if (h.closed_reversed) {
+      hold_geometry(h, free_values, held_six);
+      reverse_geometry(held_six, scratch.arm);
+    } else {
+      hold_geometry(h, free_values, scratch.arm);
+    }
+    scratch.frame = zero_frame(scratch.arm);
+    found = solve_closed(scratch, position, rotation, six.data(), 8);
+  } else {
+    const data d = hold(h, free_values, true);
+    found = solve(d, position, rotation, six.data(), 32, opt, nullptr, rep);
+  }
   int written = 0;
   for (int k = 0; k < found && written < capacity; ++k, ++written) {
     double* row = out + written * h.joints;
@@ -2123,6 +2150,122 @@ inline int solve_planar(const planar_arm& a, const double* position, double angl
   return written;
 }
 
+// The angles q with f(q) = 0 for a trigonometric polynomial of degree n <= 4,
+// f(q) = sum_k a[k] cos kq + b[k] sin kq: through the tangent of half the
+// angle from an origin at which f(origin + pi) is as far from zero as one of
+// eight eighth turns makes it, a polynomial of degree 2n, solved as its
+// companion matrix's eigenvalues, each real root polished by Newton's steps
+// on the angle. At most 2n; returns how many.
+inline int trig_poly_roots(const double* a, const double* b, int n, double* roots) {
+  constexpr double pi = 3.14159265358979323846;
+  const auto value = [&](double q, double* slope) {
+    double f = 0.0, df = 0.0;
+    for (int k = 0; k <= n; ++k) {
+      const double c = std::cos(k * q), s = std::sin(k * q);
+      f += a[k] * c + b[k] * s;
+      df += k * (b[k] * c - a[k] * s);
+    }
+    if (slope != nullptr) {
+      *slope = df;
+    }
+    return f;
+  };
+  double origin = 0.0, far = -1.0;
+  for (int j = 0; j < 8; ++j) {
+    const double at = std::abs(value(j * 0.25 * pi + pi, nullptr));
+    if (at > far) {
+      far = at;
+      origin = j * 0.25 * pi;
+    }
+  }
+  // The coefficients of f(origin + q), then of (1 + t^2)^n f in t = tan(q/2),
+  // from (1 + t^2)^k cos kq = Re (1 + i t)^2k and sin kq likewise Im.
+  double e[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
+  double scale = 0.0;
+  for (int k = 0; k <= n; ++k) {
+    const double c = std::cos(k * origin), s = std::sin(k * origin);
+    const double ak = a[k] * c + b[k] * s, bk = b[k] * c - a[k] * s;
+    // (1 + i t)^2k: coefficient of t^m is C(2k, m) i^m.
+    double re[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0}, im[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
+    double binomial = 1.0;
+    for (int m = 0; m <= 2 * k; ++m) {
+      const int quarter = m % 4;
+      (m % 2 == 0 ? re : im)[m] = binomial * (quarter < 2 ? 1.0 : -1.0);
+      binomial = binomial * (2 * k - m) / (m + 1);
+    }
+    // times (1 + t^2)^(n - k)
+    double part[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
+    for (int m = 0; m <= 2 * k; ++m) {
+      part[m] = ak * re[m] + bk * im[m];
+    }
+    for (int r = 0; r < n - k; ++r) {
+      for (int m = 8; m >= 2; --m) {
+        part[m] += part[m - 2];
+      }
+    }
+    for (int m = 0; m <= 2 * n; ++m) {
+      e[m] += part[m];
+    }
+  }
+  for (int m = 0; m <= 2 * n; ++m) {
+    scale = std::max(scale, std::abs(e[m]));
+  }
+  if (scale == 0.0) {
+    return 0;
+  }
+  int found = 0;
+  const auto keep = [&](double q) {
+    for (int step = 0; step < 4; ++step) {
+      double slope = 0.0;
+      const double f = value(q, &slope);
+      if (std::abs(slope) < 1e-12 * scale) {
+        break;
+      }
+      q -= f / slope;
+    }
+    roots[found++] = std::remainder(q, 2.0 * pi);
+  };
+  int degree = 2 * n;
+  while (degree > 0 && std::abs(e[degree]) <= 1e-13 * scale) {
+    --degree;
+  }
+  if (degree < 2 * n) {
+    keep(origin + pi);
+  }
+  if (degree == 0) {
+    return found;
+  }
+  // Fixed sizes, so that nothing is allocated.
+  const auto from_companion = [&](auto companion) {
+    const int size = static_cast<int>(companion.rows());
+    companion.setZero();
+    for (int i = 1; i < size; ++i) {
+      companion(i, i - 1) = 1.0;
+    }
+    for (int i = 0; i < size; ++i) {
+      companion(i, size - 1) = -e[i] / e[size];
+    }
+    const Eigen::EigenSolver<decltype(companion)> eig(companion, false);
+    for (int i = 0; i < size; ++i) {
+      const std::complex<double> t = eig.eigenvalues()[i];
+      if (std::abs(t.imag()) <= 1e-6 * (1.0 + std::abs(t))) {
+        keep(origin + 2.0 * std::atan(t.real()));
+      }
+    }
+  };
+  switch (degree) {
+    case 8: from_companion(Eigen::Matrix<double, 8, 8>()); break;
+    case 7: from_companion(Eigen::Matrix<double, 7, 7>()); break;
+    case 6: from_companion(Eigen::Matrix<double, 6, 6>()); break;
+    case 5: from_companion(Eigen::Matrix<double, 5, 5>()); break;
+    case 4: from_companion(Eigen::Matrix4d()); break;
+    case 3: from_companion(Eigen::Matrix3d()); break;
+    case 2: from_companion(Eigen::Matrix2d()); break;
+    default: from_companion(Eigen::Matrix<double, 1, 1>()); break;
+  }
+  return found;
+}
+
 // The kinds of target, in the order of varietas::ik::ik_type.
 enum class ik_kind : int {
   transform6d,
@@ -2196,6 +2339,8 @@ struct typed_solver {
   closed_arm ends;
   // A planar arm or a SCARA, tried before anything padded.
   planar_arm flat;
+  // Lookat3D on two revolute joints, in closed form before anything padded.
+  bool look = false;
 };
 
 // The pose of the padded arm a target asks for, and the held virtual values
@@ -2286,8 +2431,9 @@ inline bool strikes(const typed_solver& ts, const double* q, const ik_target& t)
       return close(d, want) && close(w - w.dot(want) * want, vector3::Zero());
     }
     case ik_kind::lookat3d: {
+      // The direction points to the target: on its line, and in front.
       const vector3 w = p - at.t;
-      return close(w - w.dot(d) * d, vector3::Zero());
+      return close(w - w.dot(d) * d, vector3::Zero()) && w.dot(d) > 0.0;
     }
     case ik_kind::translation_xy2d:
       return planar();
@@ -2472,6 +2618,177 @@ inline int solve_typed_last_resort(const typed_solver& ts, const ik_target& t, c
   return written;
 }
 
+// Lookat3D on two revolute joints. The tool's line L at the zero
+// configuration, o + s d, turned about the second axis sweeps a hyperboloid
+// of revolution about it: a point at height u along that axis lies on it
+// when its squared distance from the axis is A + B u + C u^2, which L's
+// distance from the axis at the parameter s = (u - u0) / (w2 . d) gives. The
+// target P turned back about the first axis traces a circle, affine in the
+// cosine and sine of the first angle, so lying on the hyperboloid is an
+// equation of degree two in them: a circle meets a quadric in four points at
+// most. At each, the point of L at the same height, turned about the second
+// axis, reaches it, which gives the second angle, and the target is in front
+// when its parameter s is positive. A line across the second axis, w2 . d =
+// 0, sweeps a plane instead, and is solved by the polynomial in the second
+// angle below, of degree four, read off exactly by the discrete Fourier
+// transform from nine values.
+inline int solve_lookat(const typed_solver& ts, const double* point, double* out, int capacity,
+                        bool* exact = nullptr) {
+  const real_arm& arm = ts.real;
+  const matrix3 r0 = to_matrix(arm.rotation[0]);
+  const vector3 w1 = (r0 * to_vector(arm.axis[0])).normalized();
+  const vector3 a1 = to_vector(arm.translation[0]);
+  const vector3 p(point[0], point[1], point[2]);
+  const vector3 local = to_vector(ts.direction).normalized();
+  const double h = w1.dot(p - a1);
+  const double r2 = (p - a1).squaredNorm() - h * h;
+  const auto line = [&](double q2, vector3& o, vector3& d) {
+    const double q[2] = {0.0, q2};
+    const motion m = forward(arm, q);
+    o = m.t;
+    d = m.r * local;
+  };
+  // The hyperboloid, where the line is not across the second axis.
+  {
+    vector3 o0, d0;
+    line(0.0, o0, d0);
+    const matrix3 r1 = to_matrix(arm.rotation[1]);
+    const motion second = motion{r0, a1} * motion{r1, to_vector(arm.translation[1])};
+    const vector3 w2 = (second.r * to_vector(arm.axis[1])).normalized();
+    const vector3 a2 = second.t;
+    const double wd = w2.dot(d0);
+    const vector3 oo = o0 - a2;
+    const double u0 = w2.dot(oo);
+    // P turned back about the first axis, from a2: y0 + yc cos q1 + ys sin q1.
+    const vector3 v = p - a1;
+    const vector3 y0 = a1 + w1.dot(v) * w1 - a2, yc = v - w1.dot(v) * w1, ys = -w1.cross(v);
+    const vector3 heights(w2.dot(y0), w2.dot(yc), w2.dot(ys));
+    if (std::abs(wd) <= 1e-6 && std::abs(w2.dot(d0)) <= 1e-6) {
+      // A line across the second axis, as a pan and tilt head's is: it sweeps
+      // the plane at height u0, which the circle crosses at two first angles;
+      // in that plane, the line through the point at the distance it has from
+      // the axis is reached at two second angles, where |o + s d| is that
+      // distance. Nothing here is approximate, so the answers need no check.
+      if (exact != nullptr) {
+        *exact = true;
+      }
+      double firsts[2];
+      const int n1 = trig_solve(heights[1], heights[2], u0 - heights[0], firsts);
+      const vector3 oa = oo - u0 * w2;
+      const double dd = d0.squaredNorm(), od = oa.dot(d0);
+      int written = 0;
+      for (int i = 0; i < n1; ++i) {
+        const vector3 yk = y0 + std::cos(firsts[i]) * yc + std::sin(firsts[i]) * ys;
+        const vector3 ya = yk - w2 * w2.dot(yk);
+        const double disc = od * od - dd * (oa.squaredNorm() - ya.squaredNorm());
+        if (disc < 0.0) {
+          continue;
+        }
+        for (const double sign : {1.0, -1.0}) {
+          const double s = (-od + sign * std::sqrt(disc)) / dd;
+          if (s <= 0.0 || written >= capacity) {
+            continue;  // behind the tool
+          }
+          const vector3 za = oa + s * d0;
+          const double row[2] = {firsts[i], std::atan2(w2.dot(za.cross(ya)), za.dot(ya))};
+          append_typed(ts, row, out, written);
+          if (disc == 0.0) {
+            break;
+          }
+        }
+      }
+      return written;
+    }
+    if (std::abs(wd) > 1e-6) {
+      const vector3 oa = oo - u0 * w2, da = d0 - wd * w2;
+      const double alpha = oa.squaredNorm(), beta = oa.dot(da), gamma = da.squaredNorm();
+      const double cc = gamma / (wd * wd);
+      const double bb = 2.0 * beta / wd - 2.0 * gamma * u0 / (wd * wd);
+      const double aa = alpha - 2.0 * beta * u0 / wd + gamma * u0 * u0 / (wd * wd);
+      const vector3 y[3] = {y0, yc, ys};
+      matrix3 form;
+      for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+          form(i, j) = y[i].dot(y[j]) - (1.0 + cc) * heights[i] * heights[j];
+        }
+      }
+      form(0, 0) -= aa + bb * heights[0];
+      form(0, 1) -= 0.5 * bb * heights[1];
+      form(1, 0) -= 0.5 * bb * heights[1];
+      form(0, 2) -= 0.5 * bb * heights[2];
+      form(2, 0) -= 0.5 * bb * heights[2];
+      double firsts[4];
+      const int n = trig_quadratic_roots(form, firsts);
+      int written = 0;
+      for (int k = 0; k < n && written < capacity; ++k) {
+        const vector3 yk = y0 + std::cos(firsts[k]) * yc + std::sin(firsts[k]) * ys;
+        const double s = (w2.dot(yk) - u0) / wd;
+        if (s <= 0.0) {
+          continue;  // behind the tool
+        }
+        const vector3 z = oo + s * d0;
+        const vector3 za = z - w2 * w2.dot(z), ya = yk - w2 * w2.dot(yk);
+        const double row[2] = {firsts[k], std::atan2(w2.dot(za.cross(ya)), za.dot(ya))};
+        append_typed(ts, row, out, written);
+      }
+      return written;
+    }
+  }
+  const auto g = [&](double q2) {
+    vector3 o, d;
+    line(q2, o, d);
+    const double wd = w1.dot(d);
+    const vector3 v = o - a1;
+    const vector3 n = wd * v + (h - w1.dot(v)) * d;
+    return n.squaredNorm() - (h * h + r2) * wd * wd;
+  };
+  constexpr double pi = 3.14159265358979323846;
+  double samples[9];
+  for (int j = 0; j < 9; ++j) {
+    samples[j] = g(2.0 * pi * j / 9.0);
+  }
+  double a[5], b[5];
+  for (int k = 0; k <= 4; ++k) {
+    double c = 0.0, s = 0.0;
+    for (int j = 0; j < 9; ++j) {
+      c += samples[j] * std::cos(2.0 * pi * j * k / 9.0);
+      s += samples[j] * std::sin(2.0 * pi * j * k / 9.0);
+    }
+    a[k] = (k == 0 ? 1.0 : 2.0) * c / 9.0;
+    b[k] = (k == 0 ? 0.0 : 2.0) * s / 9.0;
+  }
+  // The polynomial's own degree: a pan and tilt whose axes meet, the commonest
+  // head, gives one of degree two, and a smaller matrix.
+  double size = 0.0;
+  for (int k = 0; k <= 4; ++k) {
+    size = std::max(size, std::abs(a[k]) + std::abs(b[k]));
+  }
+  int degree = 4;
+  while (degree > 0 && std::abs(a[degree]) + std::abs(b[degree]) <= 1e-11 * size) {
+    --degree;
+  }
+  double roots[8];
+  const int n = trig_poly_roots(a, b, degree, roots);
+  int written = 0;
+  for (int k = 0; k < n && written < capacity; ++k) {
+    vector3 o, d;
+    line(roots[k], o, d);
+    const double wd = w1.dot(d);
+    if (std::abs(wd) < 1e-12) {
+      continue;
+    }
+    const double t = (h - w1.dot(o - a1)) / wd;
+    if (t <= 0.0) {
+      continue;
+    }
+    const vector3 x = o + t * d - a1, y = p - a1;
+    const vector3 xa = x - w1 * w1.dot(x), ya = y - w1 * w1.dot(y);
+    const double row[2] = {std::atan2(w1.dot(xa.cross(ya)), xa.dot(ya)), roots[k]};
+    append_typed(ts, row, out, written);
+  }
+  return written;
+}
+
 // Every configuration of the arm, ts.real.joints values each, striking the
 // target, with the arm's free joints, if any, at `free_values`.
 inline int solve_typed(const typed_solver& ts, const ik_target& t, const double* free_values,
@@ -2480,6 +2797,22 @@ inline int solve_typed(const typed_solver& ts, const ik_target& t, const double*
     return ts.kind == ik_kind::rotation3d
                ? solve_rotation(ts.rotation, t.rotation.data(), out, capacity)
                : solve_direction(ts.rotation, ts.direction.data(), t.direction.data(), out, capacity);
+  }
+  if (ts.look) {
+    // Each answer checked against the target; none passes on to the padded
+    // arm, which also finds the boundary's.
+    double rows[2 * 8];
+    bool exact = false;
+    const int found = solve_lookat(ts, t.position.data(), rows, 8, &exact);
+    int written = 0;
+    for (int c = 0; c < found && written < capacity; ++c) {
+      if (exact || strikes(ts, rows + 2 * c, t)) {
+        append_typed(ts, rows + 2 * c, out, written);
+      }
+    }
+    if (written > 0) {
+      return written;
+    }
   }
   if (ts.flat.turns != 0) {
     // The arm's shape was decided over Q, and the law of cosines finds every

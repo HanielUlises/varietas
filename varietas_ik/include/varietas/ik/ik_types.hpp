@@ -520,6 +520,10 @@ class ik_solver {
     // a closed form, tried before the padded arm.
     if (options.free_joints.empty()) {
       ts.flat = d::planar_form(folded, type, dir);
+      // Lookat3D on two turns, in closed form (six_r_kernel::solve_lookat).
+      ts.look = type == ik_type::lookat3d && n == 2 &&
+                folded.joints()[0].type == joint_type::revolute &&
+                folded.joints()[1].type == joint_type::revolute;
     }
 
     // The padded arm is solved by elimination, whatever its shape, so that a

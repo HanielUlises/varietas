@@ -332,6 +332,9 @@ inline std::string emit_ik(const ik_solver& solver, const chain<rational>& robot
   }
   out << "    s.real.tool_rotation = " << detail::double_array(ts.real.tool_rotation) << ";\n"
       << "    s.real.tool_translation = " << detail::double_array(ts.real.tool_translation) << ";\n";
+  if (ts.look) {
+    out << "    s.look = true;\n";
+  }
   if (ts.flat.turns != 0) {
     // The planar arm or SCARA tried first.
     const auto& f = ts.flat;
