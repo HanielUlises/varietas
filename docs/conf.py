@@ -9,7 +9,7 @@ copyright = "2026, Haniel Ulises"
 author = "Haniel Ulises"
 
 version = "0.3"
-release = "0.3.0"
+release = "0.4.0"
 
 extensions = [
     "sphinx.ext.mathjax",

@@ -80,14 +80,16 @@ violated.
 
 .. warning::
 
-   varietas is at version 0.3.0 and its reach is deliberately narrow. The
+   varietas is at version 0.4.0 and its reach is deliberately narrow. The
    parametric path solves **tool positions of up to three joints**, and full
-   poses of **any arm of six revolute joints**: split at the wrist or the
-   shoulder where three axes meet, which is most industrial arms, in closed
-   form for the Universal Robots shape, and by elimination otherwise; and arms of seven joints or more with the joints beyond six
-   held, as IKFast's free joints are. The fixed-pose path solves one pose
-   exactly, in seconds at six joints. See :doc:`status` for exactly what is
-   done and :doc:`roadmap` for what is not.
+   poses of **any arm of six joints**, revolute or prismatic: in closed form
+   where three axes meet at a wrist or a shoulder, whatever the joints before
+   them, or where three are parallel, which is most arms that are built, and
+   by elimination otherwise; arms of seven joints or more with the joints
+   beyond six held, as IKFast's free joints are; and all sixteen of IKFast's
+   kinds of target. The fixed-pose path solves one pose exactly, in seconds
+   at six joints. See :doc:`status` for exactly what is done and
+   :doc:`roadmap` for what is not.
 
 .. toctree::
    :maxdepth: 2

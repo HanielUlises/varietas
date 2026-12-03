@@ -2,7 +2,7 @@
 Status
 ======
 
-Version 0.3.0. What follows is what the library does, what it costs, and what it
+Version 0.4.0. What follows is what the library does, what it costs, and what it
 refuses, the last being the largest part, and deliberately.
 
 .. list-table::
@@ -50,9 +50,14 @@ refuses, the last being the largest part, and deliberately.
        IKFast on the same arms
    * - A spherical wrist after a shoulder pair, either way round, full pose
      - complete, closed form in the kernel, about 3 µs a pose
-   * - Three parallel axes, the last two meeting, full pose
+   * - A spherical wrist after any three turns, either way round, full pose
+     - complete, closed form by Pieper's quartic, 5 to 9 µs a pose
+   * - A spherical wrist after a slide along a turn's axis and a turn
+     - complete, closed form, about 4 µs a pose on the PR2's arm on its torso
+   * - Three parallel axes, full pose
      - complete, closed form, about 8 µs a pose, the corner where the elbow
-       is straight and the wrist singular among them
+       is straight and the wrist singular among them; with the last two axes
+       not meeting, for kinds of target with a route behind it
    * - Six joints of any shape by elimination, full pose
      - complete, every configuration, a tenth of a millisecond a pose, for
        an arm that admits none of the closed forms
@@ -60,9 +65,16 @@ refuses, the last being the largest part, and deliberately.
      - complete, anywhere but the joint a cut removes
    * - More than six joints, some held (free joints)
      - complete, in process, as a header and in MoveIt; by a closed form
-       where the six admit one, about 4 µs a pose on the iiwa and the Panda
+       where the six admit one, about 3 µs a pose on the PA10, the WAM and
+       the LWA3, as IKFast's solvers for them take
    * - IKFast's sixteen kinds of target
-     - complete, in process, as a header and in MoveIt
+     - complete, in process, as a header and in MoveIt; in closed form for
+       planar arms, SCARAs, pan-and-tilt heads and a position on three
+       turns
+   * - Measured against IKFast
+     - on every kind of target and on the arms of real robots OpenRAVE
+       ships: the same configurations, at its pace or faster
+       (:doc:`guide/ik_types`)
    * - MoveIt kinematics plugin
      - complete, every kind of target, free joints
    * - Pose inverse kinematics at a given target

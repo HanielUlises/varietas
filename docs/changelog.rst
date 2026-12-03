@@ -2,8 +2,21 @@
 Changelog
 =========
 
-Unreleased
-==========
+0.4.0
+=====
+
+As complete as IKFast. Arms of seven joints or more are solved with joints
+held, as IKFast holds its free joints; prismatic joints are taken anywhere
+but the joint a cut removes; all sixteen of IKFast's kinds of target are
+solved, in process, as headers and in MoveIt. A spherical wrist or shoulder
+has a closed form after any three turns, by Pieper's quartic, or after a
+slide along a turn's axis; three parallel axes have one whether or not the
+last two axes meet; planar arms, SCARAs and pan-and-tilt heads have their
+own. Against IKFast's own solvers, on the arms its package ships, on every
+kind of target and on the arms of real robots OpenRAVE ships, varietas
+returns the same configurations at IKFast's pace or faster, and returns
+every configuration where IKFast makes no solver, misses some, or makes one
+that returns nothing. Irreducible components of a variety over :math:`\Q`.
 
 .. rubric:: Every kind of target, against IKFast
 
@@ -22,7 +35,9 @@ Unreleased
   if an answer needs Newton's steps. The PUMA 560 takes 2.9 µs a pose and the
   PA10, WAM and LWA3 3.2, as IKFast's solvers for them do.
 * ``varietas_demo``'s ``every_configuration`` draws every configuration of the
-  PUMA 560 at a moving target (``docs/figures/every_configuration.gif``).
+  PUMA 560 at a moving target (``docs/figures/every_configuration.gif``), and
+  ``every_configuration_body.launch.py`` the arm with a body following one,
+  the others as ghosts (``every_configuration_body.gif``).
 
 * ``closed_shape::general_arm``: any three turns before a spherical wrist, or
   after a spherical shoulder, are placed by Pieper's quartic, written without
