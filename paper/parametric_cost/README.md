@@ -1,4 +1,4 @@
-# Measuring and removing the costs of parametric Gröbner bases for generated inverse kinematics
+# Costs of parametric Gröbner bases in generated inverse kinematics
 
 Haniel Ulises Vasquez Morales
 

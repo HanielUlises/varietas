@@ -25,8 +25,8 @@
 
 \input{numbers}
 
-\title{\bfseries Inverse kinematics of general six-joint arms\\
-by an elimination prepared exactly for the arm}
+\title{\bfseries Exact elimination for the inverse kinematics\\
+of general six-joint arms}
 \author{Haniel Ulises Vasquez Morales}
 \date{3 December 2026}
 
@@ -101,10 +101,10 @@ parameters, or three parallel axes followed by two that meet, the library solves
 3 to 8\us\ instead. Those forms are context here and are described only in
 Section~\ref{sec:closed}.
 
-\section{The elimination in the frames of the description}
+\section{Formulation}
 \label{sec:elimination}
 
-\subsection{The loop and the cut}
+\subsection{Loop closure and cuts}
 
 Let the arm have joints $1,\dots,6$. Joint $i$ has a fixed placement $O_i \in SE(3)$, the transform from
 the frame of joint $i-1$ to that of joint $i$ at zero, and an axis $a_i$, a unit vector in its own
@@ -136,7 +136,7 @@ point and direction so obtained, Raghavan and Roth form fourteen quantities,
 \end{equation}
 three, three, one, one, three and three of them, and equate their values on the two sides.
 
-\subsection{The degree bound without Denavit--Hartenberg frames}
+\subsection{Degree bound}
 
 On the left of~\eqref{eq:cut} each of the fourteen quantities is of degree at most one in
 $(\cos q_j, \sin q_j)$ for each of the three joints, and on the right in those of each of the other
@@ -167,7 +167,7 @@ description, this gives the left side as an exact $14\times27$ tensor, computed 
 At a query the same interpolation, in doubles, gives the right side from nine evaluations of the
 two-joint chain composed with the pose.
 
-\subsection{From fourteen equations to a matrix polynomial}
+\subsection{Matrix polynomial}
 
 The right side is linear in the nine products of $(\cos q_r, \sin q_r, 1)$ over its two joints, a
 $14\times9$ matrix $N$ whose last column, the product of the two constants, holds what does not depend
@@ -196,7 +196,7 @@ roots nor the kernel. The choices are which joint to remove (three, with the loo
 six), which of the three on the left to keep (three) and which of the other two multiplies the six
 equations (two), 36 cuts in all.
 
-\section{Choosing the cut for the arm}
+\section{Cut selection}
 \label{sec:cuts}
 
 A cut is sound for an arm when $\det\Sigma(x)$ is not identically zero, and then its roots include the
@@ -244,10 +244,10 @@ keeps up to three whose right sides differ, chosen by running every complete cut
 and ranking them by how often the pose's own configuration was missed, then by how often the fallback
 of Section~\ref{sec:nudge} was needed, then by $d$ and then by the error before refinement.
 
-\section{A query}
+\section{Query}
 \label{sec:query}
 
-\paragraph{The chart.} The roots of $\det\Sigma(x)$ are found as eigenvalues. Eigen's QZ
+\paragraph{Chart.} The roots of $\det\Sigma(x)$ are found as eigenvalues. Eigen's QZ
 algorithm~\cite{molerstewart1973} on the $24\times24$ pencil that~\eqref{eq:sigma} linearises to takes
 \QZTime\us\ on our machine against \EigTime\us\ for its ordinary eigensolver on a $24\times24$
 matrix without eigenvectors, so the solver forms the companion matrix, which needs the leading
@@ -272,7 +272,7 @@ next. The companion matrix
 has the roots $y$ as eigenvalues, and those whose imaginary part is at most $10^{-3}(1+|y|)$ are taken
 as real; whether they were is settled later by the pose they reach.
 
-\paragraph{The other joints.} For a simple real root $y_r$, two steps of inverse iteration on
+\paragraph{Remaining joints.} For a simple real root $y_r$, two steps of inverse iteration on
 $C_0+C_1y+Ly^2$ at a point $10^{-10}(1+|y_r|)$ from $y_r$ give its kernel vector $m$, since the matrix is
 singular to rounding along exactly that vector. The tangents $x_a$ and $x_b$ are ratios of entries of
 $m$ one power apart; of the several such ratios, the solver takes the pair of entries largest in size and
@@ -294,7 +294,7 @@ again and vanishes at a half turn, where a frame half a turn off would otherwise
 that does not reach the pose is discarded. Configurations within rounding of one already found are
 dropped, with angles compared modulo a whole turn.
 
-\section{Where the generic argument fails}
+\section{Degenerate cases}
 \label{sec:failures}
 
 The argument of Section~\ref{sec:query} assumes that $N'$ has full rank, that the real roots of
@@ -343,7 +343,7 @@ commanded to has an infinite tangent. The eigenproblem is posed on the turned ro
 eigenvectors $c$, which do not depend on the chart, are carried back through $K$ itself. A cluster is
 accounted for when it yields a configuration for each of its roots.
 
-\paragraph{Singular poses and the nudge.}
+\paragraph{Singular poses.}
 \label{sec:nudge}
 At a singular pose the configurations form a curve, and the eigenproblem sees roots that coincide and do
 not separate. The solver calls a pose \emph{clean} when every cluster is accounted for and, for an
@@ -363,10 +363,10 @@ enough for Newton's steps, and they are carried there by the damped steps.
 What is returned at a singular pose is therefore a set of points of the curve of configurations, not
 the curve, and not necessarily the configuration that made the pose.
 
-\section{Other joints, and generated headers}
+\section{Prismatic joints, held joints, generated code}
 \label{sec:extensions}
 
-\paragraph{Sliding joints.} A joint that slides by $d$ along its axis enters the fourteen quantities
+\paragraph{Prismatic joints.} A joint that slides by $d$ along its axis enters the fourteen quantities
 with degree at most two, by the identity of Section~\ref{sec:elimination}, since $p$ and $p\cdot l$ are
 linear in $d$, $p\cdot p$ is quadratic, and $(p\cdot p)\,l - 2(p\cdot l)\,p$ is quadratic once its cubic terms
 cancel. It is expanded on $(d, d^2, 1)$ where a turning joint has $(\cos,\sin,1)$, interpolated from
@@ -382,7 +382,7 @@ that remain as above. The count and the cuts are decided once, with the held joi
 random values. A cut whose left side contains no held joint's placement keeps its exact left tensor;
 any other has its left side interpolated in doubles at each query, as the right side always is.
 
-\paragraph{Headers.} The kernel, everything from the right side's interpolation to the acceptance
+\paragraph{Generated headers.} The kernel, everything from the right side's interpolation to the acceptance
 test, is one header that includes Eigen and the C++ standard library and nothing of the rest of the
 library. A generated solver for an arm holds its exact left tensors, rounded to doubles, and its cut
 choices as data, and carries the kernel's own text, include guard and all, so that two generated
@@ -390,7 +390,7 @@ solvers in one program share one copy. The tests compile generated headers as or
 that at every pose they return the same configurations as the solver in process to the last bit, since
 they hold the same doubles and do the same arithmetic.
 
-\section{Closed forms the library takes first}
+\section{Closed-form special cases}
 \label{sec:closed}
 
 The elimination is the fallback of the library's six-joint solver, which first tries closed forms,
@@ -422,7 +422,7 @@ difference of position, in metres, and of the rotation matrix, as computed by th
 kinematics rather than the solver's. Every number below comes from the program of
 Appendix~\ref{app:repro} run once on that machine.
 
-\paragraph{The arms.} The \emph{general} arm has no two axes parallel and no three meeting, axes along
+\paragraph{Test arms.} The \emph{general} arm has no two axes parallel and no three meeting, axes along
 rational directions that are not coordinate ones, and one placement that turns its frame; it has
 \GenConfigurations\ configurations at a general pose. The arm of the \emph{Universal Robots shape} has
 a base turning about $z$, three parallel axes and two more, each offset from the last, with the lengths
@@ -478,7 +478,7 @@ sixteen.
   \label{fig:counts}
 \end{figure}
 
-\paragraph{Misses near singular poses.} At \GenRmissed\ pose of the general arm and \IndRmissed\ of the
+\paragraph{Near-singular poses.} At \GenRmissed\ pose of the general arm and \IndRmissed\ of the
 industrial arm, of $20\,000$ each, the configuration that made the pose was not returned within
 $10^{-6}$ by the definition above. Both poses are within $4\times10^{-7}$ of singular, measured by the
 smallest singular value of the Jacobian against a largest near~2, and at both the solver returned a
@@ -562,14 +562,14 @@ elimination as the control on arms that have no closed form.
   \end{tabular}
 \end{table}
 
-\paragraph{Held and sliding joints.} Table~\ref{tab:extensions} gives a general arm of seven joints
+\paragraph{Held and prismatic joints.} Table~\ref{tab:extensions} gives a general arm of seven joints
 with its first, fourth or last joint held, solved at the value that made the pose, and two arms with
 a sliding joint, the Stanford arm, two turns and a boom before a spherical wrist, with
 \StanConfigurations\ configurations, and the general arm with its third joint sliding along its skew
 axis instead of turning about it, with \SlideConfigurations. A query on the arm of seven joints costs
 about what one on the general arm of six does.
 
-\section{Against IKFast}
+\section{Comparison with IKFast}
 \label{sec:ikfast}
 
 The numbers in this section are quoted from the library's documentation, which records how they were

@@ -1,4 +1,4 @@
-# Inverse kinematics of general six-joint arms by an elimination prepared exactly for the arm
+# Exact elimination for the inverse kinematics of general six-joint arms
 
 Haniel Ulises Vasquez Morales
 
