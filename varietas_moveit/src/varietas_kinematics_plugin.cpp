@@ -312,7 +312,7 @@ std::vector<std::vector<double>> VarietasKinematicsPlugin::solve_all(
 
 std::vector<std::vector<double>> VarietasKinematicsPlugin::solve_all_held(
     const geometry_msgs::msg::Pose& pose, const std::vector<double>& seed,
-    const std::vector<double>& held) const {
+    const std::vector<double>& held, bool from_seed) const {
   std::vector<std::vector<double>> out;
   if (!solver_ && !redundant_ && !typed_) {
     return out;
@@ -362,7 +362,7 @@ std::vector<std::vector<double>> VarietasKinematicsPlugin::solve_all_held(
                     : redundant_->solve(held.data(), position, rotation, raw.data(),
                                         static_cast<int>(capacity));
   }
-  if (found <= 0 && !typed_ && seed.size() == joint_names_.size()) {
+  if (found <= 0 && from_seed && !typed_ && seed.size() == joint_names_.size()) {
     // Nothing at a pose that may yet be reachable: the corner where the elbow
     // is straight and the wrist singular at once. Damped steps from the seed,
     // which find a configuration when the seed is near one.
@@ -553,9 +553,11 @@ bool VarietasKinematicsPlugin::search(const geometry_msgs::msg::Pose& ik_pose,
       return jac;
     };
     // The exact solve needs only held values at which the pose is reachable,
-    // which holds near the iteration's limit before it has converged: so it is
-    // tried once the error is below a millimetre, and the iteration goes on
-    // only where that finds nothing.
+    // which an iteration on its way may have long before it converges, and at
+    // held values where the pose is not reachable it returns nothing in about
+    // a microsecond: so it is tried every ten steps, and once the error is
+    // below a millimetre, and the iteration goes on only where that finds
+    // nothing.
     bool tried_near = false;
     const auto try_near = [&](const std::vector<double>& x) {
       tried_near = true;
@@ -563,7 +565,7 @@ bool VarietasKinematicsPlugin::search(const geometry_msgs::msg::Pose& ik_pose,
       for (std::size_t k = 0; k < free_.size(); ++k) {
         at[k] = x[free_[k]];
       }
-      for (const auto& candidate : solve_all_held(ik_pose, ik_seed_state, at)) {
+      for (const auto& candidate : solve_all_held(ik_pose, ik_seed_state, at, false)) {
         if (accept(candidate)) {
           solution = candidate;
           return true;
@@ -594,7 +596,7 @@ bool VarietasKinematicsPlugin::search(const geometry_msgs::msg::Pose& ik_pose,
         converged = true;
         break;
       }
-      if (e.norm() < 1e-3 && !tried_near) {
+      if ((e.norm() < 1e-3 && !tried_near) || step % 10 == 9) {
         if (try_near(q)) {
           error_code.val = moveit_msgs::msg::MoveItErrorCodes::SUCCESS;
           return true;
@@ -616,7 +618,7 @@ bool VarietasKinematicsPlugin::search(const geometry_msgs::msg::Pose& ik_pose,
       for (std::size_t k = 0; k < free_.size(); ++k) {
         centre[k] = q[free_[k]];
       }
-      for (const auto& candidate : solve_all_held(ik_pose, ik_seed_state, centre)) {
+      for (const auto& candidate : solve_all_held(ik_pose, ik_seed_state, centre, false)) {
         if (accept(candidate)) {
           solution = candidate;
           error_code.val = moveit_msgs::msg::MoveItErrorCodes::SUCCESS;
@@ -694,7 +696,7 @@ bool VarietasKinematicsPlugin::search(const geometry_msgs::msg::Pose& ik_pose,
       }
       if (inside) {
         any = true;
-        for (const auto& candidate : solve_all_held(ik_pose, ik_seed_state, held)) {
+        for (const auto& candidate : solve_all_held(ik_pose, ik_seed_state, held, ring == 0)) {
           if (accept(candidate)) {
             solution = candidate;
             error_code.val = moveit_msgs::msg::MoveItErrorCodes::SUCCESS;

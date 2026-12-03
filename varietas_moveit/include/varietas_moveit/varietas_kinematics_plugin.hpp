@@ -144,10 +144,15 @@ class VarietasKinematicsPlugin : public kinematics::KinematicsBase {
               const IKCallbackFn* solution_callback,
               moveit_msgs::msg::MoveItErrorCodes& error_code, double timeout) const;
 
-  // Every configuration with the held joints, if any, at `held`.
+  // Every configuration with the held joints, if any, at `held`. Where the
+  // exact solve finds none, damped steps from the seed follow when
+  // `from_seed`, for the corner where the elbow is straight and the wrist
+  // singular at once; the search over held values, at which the seed is near
+  // nothing, passes false.
   std::vector<std::vector<double>> solve_all_held(const geometry_msgs::msg::Pose& pose,
                                                   const std::vector<double>& seed,
-                                                  const std::vector<double>& held) const;
+                                                  const std::vector<double>& held,
+                                                  bool from_seed = true) const;
 
   const moveit::core::JointModelGroup* group_ = nullptr;
   std::optional<varietas::ik::six_joint_solver> solver_;

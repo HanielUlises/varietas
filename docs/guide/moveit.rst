@@ -172,120 +172,123 @@ solution nearest the seed, and takes 50 ms on every pose.
      - worst position
    * - PUMA 560, varietas
      - 100.0%
-     - 8.0 µs
-     - 12.6 µs
+     - 8.4 µs
+     - 12.4 µs
      - :math:`9.2\times10^{-16}` m
    * - PUMA 560, KDL
-     - 98.4%
-     - 2193 µs
-     - 51 627 µs
+     - 98.0%
+     - 2566 µs
+     - 51 514 µs
      - :math:`9.9\times10^{-6}` m
    * - PUMA 560, TRAC-IK
      - 100.0%
-     - 254 µs
-     - 960 µs
+     - 261 µs
+     - 928 µs
      - :math:`1.3\times10^{-5}` m
    * - Mitsubishi PA10, varietas
      - 100.0%
-     - 9.7 µs
-     - 699 µs
-     - :math:`3.9\times10^{-14}` m
+     - 9.8 µs
+     - 190 µs
+     - :math:`3.7\times10^{-15}` m
    * - Mitsubishi PA10, KDL
      - 99.7%
-     - 744 µs
-     - 20 489 µs
-     - :math:`9.9\times10^{-6}` m
+     - 764 µs
+     - 18 001 µs
+     - :math:`9.6\times10^{-6}` m
    * - Mitsubishi PA10, TRAC-IK
      - 100.0%
-     - 280 µs
-     - 681 µs
+     - 283 µs
+     - 703 µs
      - :math:`1.6\times10^{-5}` m
    * - Barrett WAM, varietas
      - 100.0%
-     - 9.6 µs
-     - 564 µs
-     - :math:`7.2\times10^{-15}` m
+     - 9.2 µs
+     - 148 µs
+     - :math:`4.5\times10^{-15}` m
    * - Barrett WAM, KDL
-     - 99.9%
-     - 769 µs
-     - 16 775 µs
+     - 99.8%
+     - 750 µs
+     - 16 334 µs
      - :math:`9.9\times10^{-6}` m
    * - Barrett WAM, TRAC-IK
      - 100.0%
-     - 276 µs
-     - 699 µs
+     - 265 µs
+     - 685 µs
      - :math:`1.5\times10^{-5}` m
    * - Schunk LWA3, varietas
      - 100.0%
-     - 9.7 µs
-     - 602 µs
-     - :math:`2.1\times10^{-13}` m
+     - 9.9 µs
+     - 191 µs
+     - :math:`6.8\times10^{-15}` m
    * - Schunk LWA3, KDL
      - 99.5%
-     - 824 µs
-     - 33 047 µs
-     - :math:`1.0\times10^{-5}` m
+     - 822 µs
+     - 28 511 µs
+     - :math:`9.9\times10^{-6}` m
    * - Schunk LWA3, TRAC-IK
      - 100.0%
-     - 314 µs
-     - 863 µs
+     - 316 µs
+     - 860 µs
      - :math:`1.4\times10^{-5}` m
    * - PR2 arm, varietas
      - 100.0%
-     - 15.3 µs
-     - 671 µs
-     - :math:`2.7\times10^{-14}` m
+     - 15.7 µs
+     - 190 µs
+     - :math:`2.1\times10^{-14}` m
    * - PR2 arm, KDL
      - 100.0%
-     - 938 µs
-     - 17 560 µs
-     - :math:`9.9\times10^{-6}` m
+     - 885 µs
+     - 17 267 µs
+     - :math:`9.4\times10^{-6}` m
    * - PR2 arm, TRAC-IK
      - 100.0%
-     - 293 µs
-     - 875 µs
+     - 291 µs
+     - 842 µs
      - :math:`1.4\times10^{-5}` m
    * - PR2 arm on its torso, varietas
      - 100.0%
-     - 321 µs
-     - 4370 µs
-     - :math:`1.5\times10^{-8}` m
+     - 118 µs
+     - 882 µs
+     - :math:`9.9\times10^{-11}` m
    * - PR2 arm on its torso, KDL
      - 100.0%
-     - 535 µs
-     - 13 093 µs
-     - :math:`9.8\times10^{-6}` m
+     - 530 µs
+     - 15 866 µs
+     - :math:`9.7\times10^{-6}` m
    * - PR2 arm on its torso, TRAC-IK
      - 100.0%
-     - 498 µs
-     - 2734 µs
-     - :math:`1.6\times10^{-5}` m
+     - 503 µs
+     - 2789 µs
+     - :math:`1.5\times10^{-5}` m
    * - Kawada HIRO-NX arm, varietas
      - 100.0%
      - 149 µs
-     - 819 µs
+     - 860 µs
      - :math:`9.5\times10^{-12}` m
    * - Kawada HIRO-NX arm, KDL
-     - 99.5%
-     - 2247 µs
-     - 35 512 µs
+     - 99.3%
+     - 2211 µs
+     - 38 671 µs
      - :math:`9.8\times10^{-6}` m
    * - Kawada HIRO-NX arm, TRAC-IK
      - 100.0%
-     - 351 µs
-     - 1799 µs
-     - :math:`1.6\times10^{-5}` m
+     - 350 µs
+     - 1599 µs
+     - :math:`1.7\times10^{-5}` m
 
 Where the seed's held values do not reach the pose, the plugin finds values
 that do by a damped least-squares iteration on the whole arm, with the
 geometric Jacobian, from the seed and then from random configurations as KDL
-restarts; the exact solve is tried once the iteration is within a millimetre,
-and the sweep that follows tries the ends of a held joint's range as well as
-its steps, since a pose at the edge of what the arm reaches is reached only
-near them. The median is 25 to 30 times TRAC-IK's below on the arms of six
-and seven joints, and the 99th centile within 3% of it or under; on the PR2
-on its torso, two joints held, the median is below TRAC-IK's and the 99th
-centile, 4.4 ms, above its 2.7 ms. Of the joints an arm of seven or more
+restarts. The exact solve needs only held values at which the pose is
+reachable, which the iteration may have long before it converges, so it is
+tried every ten steps and once within a millimetre; at held values where the
+pose is not reachable it returns nothing in about a microsecond, the damped
+steps from the seed it otherwise falls back to being kept for the seed's own
+held values. The sweep that follows tries the ends of a held joint's range as
+well as its steps, since a pose at the edge of what the arm reaches is reached
+only near them. On every arm the median is below TRAC-IK's, 25 to 30 times on
+those of six and seven joints, and so is the 99th centile, by a factor of
+three to four on the arms of seven joints and on the PR2 on its torso. Of the joints an arm of seven or more
 could hold, the plugin takes sliding joints first and the first choice whose
 six admit a closed form, decided from the geometry without building a solver.
 

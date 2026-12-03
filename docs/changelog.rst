@@ -32,10 +32,13 @@ Unreleased
   ships, varietas solves every pose, the PR2's arm on its torso among them
   (from 81%), where KDL solves 98.2% to 100% (:doc:`guide/moveit`).
 * ``compare_with_kdl`` takes a URDF, its base and its tip, and compares
-  TRAC-IK too where pluginlib finds it; the held-value iteration uses the
-  geometric Jacobian and tries the exact solve once within a millimetre,
-  which halves the 99th centile on arms of seven joints (0.56 to 0.70 ms,
-  TRAC-IK's 0.68 to 0.87 ms in its Speed mode).
+  TRAC-IK too where pluginlib finds it. The held-value iteration uses the
+  geometric Jacobian and tries the exact solve every ten steps; the search no
+  longer runs the damped steps from the seed at held values the pose is not
+  reachable at, which made an empty solve cost 80 µs in place of one. Against
+  TRAC-IK in its Speed mode, the 99th centile on the arms of seven joints is
+  0.15 to 0.19 ms to its 0.69 to 0.86, and on the PR2 on its torso 0.88 ms to
+  its 2.8 (:doc:`guide/moveit`).
 * The papers moved to ``paper/``: ``paper/general_6r`` and
   ``paper/parametric_cost``, each ready for arXiv with ``make arxiv``.
 
