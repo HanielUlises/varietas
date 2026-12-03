@@ -29,8 +29,8 @@
 \newcommand{\LM}{\operatorname{LM}}
 \newcommand{\doi}[1]{\href{https://doi.org/#1}{\nolinkurl{doi:#1}}}
 
-\title{\bfseries Costs of parametric Gr\"obner bases\\
-in generated inverse kinematics}
+\title{\bfseries The cost of parametric Gr\"obner bases\\
+in inverse kinematics code generation,\\ and its removal by modular reconstruction}
 \author{Haniel Ulises Vasquez Morales}
 \date{30 September 2026}
 
@@ -136,7 +136,7 @@ $1 + t_i^2$, and clearing them attaches to $V(I)$ the loci $t_i = \pm\sqrt{-1}$,
 no configuration of the manipulator. Saturating by $h = \prod_i (1+t_i^2)$ removes them, so that
 $\dim_k A$ counts configurations alone.
 
-\subsection{The parametric formulation}
+\subsection{Parametric formulation of the inverse kinematics}
 
 \begin{definition}[Parametric position problem]
 \label{def:problem}
@@ -237,7 +237,7 @@ to be valid on a given input. Disagreement would indicate an unlucky prime and w
 comparison of running times on that input, the two runs having completed different ideals.
 \end{remark}
 
-\subsection{Systems}
+\subsection{Test systems}
 
 Three systems are measured, each posed as in Definition~\ref{def:problem} with one adjoined coordinate
 per joint, so that $P = N$ throughout in accordance with Corollary~\ref{cor:pn}. The first is a planar
@@ -258,7 +258,7 @@ reports the number of pairs processed, the current basis size, the pending pair 
 basis polynomial. The normalisation of $k(\bp)$ reports the largest numerator or denominator it has
 encountered, measured in terms.
 
-\subsection{Environment}
+\subsection{Computational environment}
 
 Measurements were taken on an Intel Core i7-10870H at \SI{2.20}{\giga\hertz} running Linux 6.8,
 compiled with g++ 11.4.0 at \texttt{-O2}, with GMP providing arbitrary-precision rational arithmetic.
@@ -269,7 +269,7 @@ five orders of magnitude and is insensitive to run-to-run variation at that scal
 \section{Results}
 \label{sec:results}
 
-\subsection{Controls}
+\subsection{Control experiments on two-parameter systems}
 
 Table~\ref{tab:controls} reports the two-parameter systems. Basis size, quotient dimension, largest
 basis polynomial and initial ideal agree exactly between the fields, so by Remark~\ref{rem:control}
@@ -295,7 +295,7 @@ Reduced 2R & $\QQ(r,z)$   & 0.001 & 0.033 & 2 & 2 & 3 & $\langle t_2^2,\, t_1 \r
 \end{tabular}
 \end{table}
 
-\subsection{Three-parameter system}
+\subsection{The three-parameter system}
 \label{sec:three}
 
 The anthropomorphic 3R system with all three coordinates constrained produced no result over
@@ -315,7 +315,7 @@ normalisations. Coefficients in $\FF_p$ do not grow, so these intervals measure 
 $\FF_p[x,y,z]$ on operands of that size. This observation motivates the measurement of the next
 section and fixes $m \approx 500$ as the operating point of interest.
 
-\subsection{Subresultant gcd}
+\subsection{Cost of the subresultant gcd}
 \label{sec:gcd}
 
 Table~\ref{tab:gcd} and Figure~\ref{fig:gcd} report the cost of a single gcd outside the pipeline. Two
@@ -363,7 +363,7 @@ $m = 35$ and settles near $13.9$ at $m = 455$.
 \section{Analysis}
 \label{sec:analysis}
 
-\subsection{Separating the two effects}
+\subsection{Separating coefficient growth from the cost of the gcd}
 
 The controls of Table~\ref{tab:controls} establish that the substitution of $\FF_p$ for $\QQ$
 preserves the computation on the two-parameter inputs, by the criterion of Remark~\ref{rem:control}.
@@ -395,7 +395,7 @@ Zippel~\cite{zippel1979}, with the Hensel-based variant of Moses and Yun~\cite{m
 alternative. Such a construction replaces the remainder sequence and therefore acts on $\alpha$ rather
 than on $\beta$, which is what the measurement identifies as the governing quantity.
 
-\subsection{Operating point}
+\subsection{Location of the operating point}
 
 Interpolating Table~\ref{tab:gcd} between $m = 455$ and $m = 680$ at the exponent $\alpha = 3.79$
 places a single gcd at $m = 498$ at approximately \SI{9}{\second} over $\FF_p$ and, applying the
@@ -403,7 +403,7 @@ measured ratio, approximately \SI{125}{\second} over $\QQ$. Both figures agree w
 between consecutive normalisations reported in Section~\ref{sec:three}. Since $m = 498$ lies inside the
 range covered by Table~\ref{tab:gcd}, the estimate requires no extrapolation.
 
-\section{Interpolating gcd}
+\section{A modular interpolating gcd}
 \label{sec:method}
 
 The construction adopted is Brown's dense modular algorithm~\cite{brown1971}, in the form given
@@ -418,7 +418,7 @@ dividing out the integer content writes $A = c_A A'$ with $c_A \in \QQ$ and $A' 
 primitive, and likewise for $B$. By Gauss's lemma the primitive integer multiple $G'$ of $G$ divides
 $A'$ and $B'$ in $\mathbb{Z}[\bp]$~\cite[Sec.~6.2]{vzgg2013}.
 
-\subsection{Images and leading monomials}
+\subsection{Modular images and their leading monomials}
 
 The algorithm maps the problem into simpler rings twice, first modulo a prime and then by specialising
 a parameter, and computes a gcd there. What makes the approach work is that an image gcd can be too
@@ -540,7 +540,7 @@ which was admissible only because a skipped cancellation costs size and never co
 consequence above supplies proof at a comparable price, and the heuristic is removed, so that every
 coefficient is now held in lowest terms.
 
-\section{Reconstruction from fixed poses}
+\section{Solver reconstruction from fixed poses}
 \label{sec:reconstruction}
 
 With the gcd replaced the three-parameter problem finishes on the anthropomorphic arm, and
@@ -654,13 +654,13 @@ norm of the residual. A solution already at rounding level is returned unchanged
 configuration, where the Jacobian is unreliable, a step that would increase the residual is not taken.
 The refinement changes nothing about the count of solutions, which remains $\dim A$.
 
-\section{Evaluation}
+\section{Experimental evaluation}
 \label{sec:evaluation}
 
 The environment is that of Section~\ref{sec:design}. The programs are listed in
 Appendix~\ref{app:repro}.
 
-\subsection{Gcd benchmarks}
+\subsection{Benchmarks of the interpolating gcd}
 
 Table~\ref{tab:gcd-mod} repeats the measurement of Table~\ref{tab:gcd} with the modular gcd of
 Section~\ref{sec:method}, on the same operands over $\QQ$, and carries it to operands eleven times as
@@ -700,7 +700,7 @@ reaches about $19800$ at $m = 455$, the largest size at which both were measured
 $m \approx 500$ of Section~\ref{sec:three}, a gcd that was estimated at \SI{125}{\second} takes
 about \SI{5}{\milli\second}.
 
-\subsection{Three-parameter solve}
+\subsection{End-to-end three-parameter solve}
 
 With the modular gcd in place, Table~\ref{tab:controls-mod} repeats the experiment of
 Table~\ref{tab:controls} over $\QQ$, and adds the three-parameter system, which now completes. Its
@@ -763,7 +763,7 @@ remainder updated in place. The coprimality heuristic, which skipped the exact g
 coprimality, is slightly slower than no heuristic at all, because a constant image modulo one prime answers
 the same question with a proof at about the same cost.
 
-\subsection{Arms}
+\subsection{Test arms}
 
 Table~\ref{tab:arms} extends the measurement to five three-joint arms. All have a base yawing about
 $z$ except the last. The first is the anthropomorphic arm; the second displaces the shoulder from the
@@ -807,7 +807,7 @@ fixed-pose completion over $\FF_\ell$ per sample; on the general arm, the slowes
 of 47.0 seconds, the linear systems \SI{4.6}{\second}, and the exact checks over $\QQ$ most of the
 remainder.
 
-\subsection{Emitted solvers}
+\subsection{Accuracy and speed of the emitted solvers}
 
 Table~\ref{tab:solvers} measures what a caller pays on the demonstration arm with the displaced
 shoulder. It compares the decoupled solver, which the library generates during its build, with the
@@ -852,7 +852,7 @@ hundred within sixty seeds, and cost nearly three hundred times as much.
 \section{Threats to validity}
 \label{sec:threats}
 
-\paragraph{Non-termination is empirical.} The statements that a computation does not
+\paragraph{Non-termination is observed, not proved.} The statements that a computation does not
 finish are bounded observations, of \SI{400}{\second} and \SI{900}{\second} for the subresultant runs of
 Section~\ref{sec:results}, and one hour for the symbolic runs on arms with offsets in
 Section~\ref{sec:evaluation}, except the one with the displaced elbow, which the system terminated
@@ -860,7 +860,7 @@ after 54 minutes with 29\,GB of memory in use, a first attempt having been kille
 single reduction in the first case and operands growing past $16\,000$ terms in the second, is the
 stronger evidence.
 
-\paragraph{Single substitution prime.} The control of Remark~\ref{rem:control} verifies the prime
+\paragraph{A single prime for the substitution.} The control of Remark~\ref{rem:control} verifies the prime
 used for the field substitution only on the two-parameter inputs; on the three-parameter input no
 verification is available. An unlucky prime would be expected to alter the initial ideal and the
 course of the computation, not to turn a terminating computation into a non-terminating one.
@@ -870,7 +870,7 @@ whereas the parameter polynomials of the pipeline need not be. Density makes the
 unambiguous size measure, at the cost of favouring the dense interpolation adopted over the sparse
 method of~\cite{zippel1979} in any comparison between the two, which was not made.
 
-\paragraph{Reconstruction is not certified.} The modular gcd ends in an exact division
+\paragraph{The reconstruction is verified but not certified.} The modular gcd ends in an exact division
 and is always correct; the reconstruction of Section~\ref{sec:reconstruction} has no such test, and
 its exact checks at rational poses bound the probability of an undetected error
 (Remark~\ref{rem:probability}) without excluding it. The symbolic solve therefore remains the default
@@ -878,25 +878,25 @@ of the implementation, and the reconstruction an option. On the two three-joint 
 two-joint problems where both finish, the two agree in every entry. A certificate, such as an a priori degree bound that would turn finitely many
 exact checks into a proof, is not provided.
 
-\paragraph{Arm coverage.} Five three-joint arms were measured. They cover the shapes that decide
+\paragraph{Coverage of arm geometries.} Five three-joint arms were measured. They cover the shapes that decide
 the cost in this setting, links with and without offsets, a base that does and does not admit the
 decoupling, and pairwise skew axes, but they are not a sample of industrial manipulators, whose
 positioning subsystems are mostly of the first two kinds. Arms with prismatic joints were not
 measured.
 
-\paragraph{Single completion algorithm.} All Gr\"obner bases were computed with one implementation of
+\paragraph{A single completion algorithm.} All Gr\"obner bases were computed with one implementation of
 Buchberger's algorithm with the normal selection strategy under the graded reverse lexicographic
 order. A completion of the F4 family~\cite{faugere1999} would change the number and shape of the
 coefficient operations in the symbolic solve, and the cost of each sample in the reconstruction,
 where most of its time is spent; neither was measured.
 
-\paragraph{Half-angle pole.} The emitted full solvers inherit a pole of the half-angle
+\paragraph{The pole of the half-angle substitution.} The emitted full solvers inherit a pole of the half-angle
 substitution. A target reachable only with a joint at exactly $\pi$ in one family of solutions has a
 quotient of smaller dimension, and on the arms with a base yawing about $z$ such targets fill the whole
 plane $y = 0$, where the solver reports the pose as outside its chart. The decoupled solvers recover the
 base angle by an arctangent and are not affected.
 
-\paragraph{Single machine.} All timings were taken on one machine, with the compiler and flags of
+\paragraph{Measurements on a single machine.} All timings were taken on one machine, with the compiler and flags of
 Section~\ref{sec:design}. The ratios between methods, which are what the conclusions rest on, span
 one to four orders of magnitude and are not sensitive to the machine at that scale.
 
@@ -929,7 +929,7 @@ over prime fields are the work that remains.
 
 \appendix
 
-\section{Reproduction}
+\section{Reproducibility}
 \label{app:repro}
 
 From the repository root, with the workspace built by \texttt{colcon build}:

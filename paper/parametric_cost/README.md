@@ -1,4 +1,4 @@
-# Costs of parametric Gröbner bases in generated inverse kinematics
+# The cost of parametric Gröbner bases in inverse kinematics code generation, and its removal by modular reconstruction
 
 Haniel Ulises Vasquez Morales
 

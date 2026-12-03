@@ -1,4 +1,4 @@
-# Exact elimination for the inverse kinematics of general six-joint arms
+# Inverse kinematics of general six-joint manipulators by elimination with exactly selected cuts
 
 Haniel Ulises Vasquez Morales
 
