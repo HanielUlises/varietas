@@ -11,6 +11,9 @@
   </description>
   <maintainer email="hanielulises@gmail.com">Haniel Ulises</maintainer>
   <license>Apache-2.0</license>
+  <url type="website">https://hanielulises.github.io/varietas/</url>
+  <url type="repository">https://github.com/HanielUlises/varietas</url>
+  <url type="bugtracker">https://github.com/HanielUlises/varietas/issues</url>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
