@@ -36,7 +36,9 @@ export LIBGL_ALWAYS_SOFTWARE=1
 source /opt/ros/humble/setup.bash
 source install/setup.bash
 
-ros2 launch varietas_demo every_configuration.launch.py period:="$PERIOD" \
+# LAUNCH=every_configuration_body.launch.py records the arm with a body.
+LAUNCH="${LAUNCH:-every_configuration.launch.py}"
+ros2 launch varietas_demo "$LAUNCH" period:="$PERIOD" \
   trace:="$WORK/trace.csv" >"$WORK/launch.log" 2>&1 &
 LAUNCH=$!
 cleanup() {

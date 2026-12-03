@@ -1,0 +1,151 @@
+<?xml version="1.0"?>
+<!-- The PUMA 560 of puma_560.urdf, its joints exactly those, with a body of
+     plain shapes in the arm's proportions for display: a pedestal, the
+     shoulder's column and housing, the upper arm, the forearm, the wrist and
+     a flange. The shapes are drawn here, not taken from any model of the
+     robot. Each link's shapes share one colour, which is how RViz draws a
+     link's visuals. every_configuration_body.launch.py drives it through the
+     one configuration it follows. -->
+<robot name="puma_560">
+  <material name="cream"><color rgba="0.93 0.91 0.86 1"/></material>
+  <material name="grey"><color rgba="0.42 0.43 0.45 1"/></material>
+  <material name="dark"><color rgba="0.18 0.18 0.19 1"/></material>
+
+  <link name="base_link">
+    <visual>
+      <origin xyz="0 0 0.55" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.13" length="1.1"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.02" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.24" length="0.04"/></geometry>
+      <material name="dark"/>
+    </visual>
+  </link>
+  <link name="link1">
+    <!-- The shoulder's column, and the housing the shoulder turns in. -->
+    <visual>
+      <origin xyz="0 0 -0.14" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.105" length="0.26"/></geometry>
+      <material name="cream"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0.07 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.11" length="0.2"/></geometry>
+      <material name="cream"/>
+    </visual>
+  </link>
+  <link name="link2">
+    <!-- The upper arm, from the shoulder to the elbow. -->
+    <visual>
+      <origin xyz="0 0.0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.115" length="0.17"/></geometry>
+      <material name="cream"/>
+    </visual>
+    <visual>
+      <origin xyz="0.215 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.46 0.14 0.17"/></geometry>
+      <material name="cream"/>
+    </visual>
+    <visual>
+      <origin xyz="0.4318 -0.03 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.085" length="0.12"/></geometry>
+      <material name="cream"/>
+    </visual>
+  </link>
+  <link name="link3">
+    <!-- The forearm, from the elbow up to the wrist. -->
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.07" length="0.13"/></geometry>
+      <material name="cream"/>
+    </visual>
+    <visual>
+      <origin xyz="-0.01 0 0.19" rpy="0 0 0"/>
+      <geometry><box size="0.085 0.085 0.36"/></geometry>
+      <material name="cream"/>
+    </visual>
+  </link>
+  <link name="link4">
+    <visual>
+      <origin xyz="0 0 -0.035" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.042" length="0.07"/></geometry>
+      <material name="grey"/>
+    </visual>
+  </link>
+  <link name="link5">
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.036" length="0.07"/></geometry>
+      <material name="cream"/>
+    </visual>
+  </link>
+  <link name="link6">
+    <visual>
+      <origin xyz="0 0 0.04" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.028" length="0.05"/></geometry>
+      <material name="dark"/>
+    </visual>
+  </link>
+  <link name="tool">
+    <visual>
+      <origin xyz="0 0.022 -0.005" rpy="0 0 0"/>
+      <geometry><box size="0.012 0.012 0.03"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.022 -0.005" rpy="0 0 0"/>
+      <geometry><box size="0.012 0.012 0.03"/></geometry>
+      <material name="dark"/>
+    </visual>
+  </link>
+
+  <joint name="j1" type="revolute">
+    <parent link="base_link"/>
+    <child link="link1"/>
+    <origin xyz="0 0 1.371" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-3.1416" upper="3.1416" effort="1" velocity="1"/>
+  </joint>
+  <joint name="j2" type="revolute">
+    <parent link="link1"/>
+    <child link="link2"/>
+    <origin xyz="0 0.2435 0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-3.1416" upper="3.1416" effort="1" velocity="1"/>
+  </joint>
+  <joint name="j3" type="revolute">
+    <parent link="link2"/>
+    <child link="link3"/>
+    <origin xyz="0.4318 -0.0934 0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-3.1416" upper="3.1416" effort="1" velocity="1"/>
+  </joint>
+  <joint name="j4" type="revolute">
+    <parent link="link3"/>
+    <child link="link4"/>
+    <origin xyz="-0.0203 0 0.4331" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-3.1416" upper="3.1416" effort="1" velocity="1"/>
+  </joint>
+  <joint name="j5" type="revolute">
+    <parent link="link4"/>
+    <child link="link5"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-3.1416" upper="3.1416" effort="1" velocity="1"/>
+  </joint>
+  <joint name="j6" type="revolute">
+    <parent link="link5"/>
+    <child link="link6"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-3.1416" upper="3.1416" effort="1" velocity="1"/>
+  </joint>
+  <joint name="tool_joint" type="fixed">
+    <parent link="link6"/>
+    <child link="tool"/>
+    <origin xyz="0 0 0.08" rpy="0 0 0"/>
+  </joint>
+</robot>

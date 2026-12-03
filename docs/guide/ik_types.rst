@@ -139,6 +139,13 @@ Against IKFast
    all eight configurations at every pose of a moving target, about 5 µs a
    pose. ``ros2 launch varietas_demo every_configuration.launch.py``.
 
+.. figure:: ../figures/every_configuration_body.gif
+   :alt: The PUMA 560 with a body following one configuration, the others as ghosts
+
+   The same arm with a body of plain shapes, following one configuration as a
+   controller would drive it; the other seven are the ghosts, reaching the
+   same pose. ``ros2 launch varietas_demo every_configuration_body.launch.py``.
+
 IKFast's own generated solvers, every one the ``ikfast-pybind`` package (0.1.2)
 ships (its arms of Universal Robots use another analytic solver), were compiled beside varietas and asked for the same 2000 random poses:
 the KUKA KR6 R900, the ABB IRB 4600 and the Kawasaki RS010N at full pose; the

@@ -11,6 +11,10 @@
 // wrist flipped draw the same; a short lever on the fifth link, which points
 // the other way when the wrist is flipped, tells them apart.
 //
+// With `body`, one configuration is followed by continuity, as a controller
+// would drive the arm, and published as joint states for a URDF with a body
+// to be drawn in; the others are drawn as faint ghosts.
+//
 // Every tick is written to a trace file, when one is named, which the
 // recording script turns into captions.
 
@@ -25,6 +29,7 @@
 #include <vector>
 
 #include <rclcpp/rclcpp.hpp>
+#include <sensor_msgs/msg/joint_state.hpp>
 #include <visualization_msgs/msg/marker.hpp>
 #include <visualization_msgs/msg/marker_array.hpp>
 
@@ -115,6 +120,7 @@ class every_configuration_node : public rclcpp::Node {
     const std::string urdf_path = declare_parameter<std::string>("urdf", "");
     period_ = declare_parameter<double>("period", 20.0);
     const std::string trace_path = declare_parameter<std::string>("trace", "");
+    body_ = declare_parameter<bool>("body", false);
 
     urdf::Model model;
     if (urdf_path.empty() || !model.initFile(urdf_path)) {
@@ -137,6 +143,9 @@ class every_configuration_node : public rclcpp::Node {
       throw std::runtime_error("solver");
     }
     robot_ = varietas::chain_cast<double>(exact.fold_fixed_joints());
+    for (const auto& j : robot_.joints()) {
+      joint_names_.push_back(j.name);
+    }
     name_ = model.getName();
     RCLCPP_INFO(get_logger(), "%s: %s, built in %.3f s", name_.c_str(), solver_->description().c_str(),
                 build_seconds_);
@@ -145,12 +154,15 @@ class every_configuration_node : public rclcpp::Node {
       trace_ = std::fopen(trace_path.c_str(), "w");
       if (trace_ != nullptr) {
         // The route and the arm on the first line, for the captions.
-        std::fprintf(trace_, "# %s; %s; built in %.3f s\n", name_.c_str(), solver_->description().c_str(),
-                     build_seconds_);
+        std::fprintf(trace_, "# %s; %s; built in %.3f s%s\n", name_.c_str(), solver_->description().c_str(),
+                     build_seconds_, body_ ? "; body" : "");
         std::fprintf(trace_, "wall,count,solve_us,worst_error\n");
       }
     }
     markers_ = create_publisher<visualization_msgs::msg::MarkerArray>("varietas_markers", 10);
+    if (body_) {
+      joints_ = create_publisher<sensor_msgs::msg::JointState>("joint_states", 10);
+    }
     timer_ = create_wall_timer(kTick, [this] { tick(); });
     report_timer_ = create_wall_timer(3s, [this] { report(); });
     start_ = now();
@@ -256,6 +268,9 @@ class every_configuration_node : public rclcpp::Node {
       }
     }
     const std::vector<int> colours = colour_by_continuity(configurations);
+    if (body_) {
+      follow(configurations, colours);
+    }
 
     solve_times_.push_back(solve_us);
     if (solve_times_.size() > 300) {
@@ -268,6 +283,37 @@ class every_configuration_node : public rclcpp::Node {
       std::fflush(trace_);
     }
     publish(pose, configurations, colours);
+  }
+
+  // The configuration the body follows: the same branch while it exists,
+  // else the one nearest where the body was.
+  void follow(const std::vector<config>& found, const std::vector<int>& colours) {
+    int pick = -1;
+    for (std::size_t k = 0; k < found.size(); ++k) {
+      if (colours[k] == followed_) {
+        pick = static_cast<int>(k);
+      }
+    }
+    if (pick < 0) {
+      double nearest = 1e300;
+      for (std::size_t k = 0; k < found.size(); ++k) {
+        const double d = joint_distance(found[k], body_q_);
+        if (d < nearest) {
+          nearest = d;
+          pick = static_cast<int>(k);
+        }
+      }
+    }
+    if (pick < 0) {
+      return;
+    }
+    followed_ = colours[static_cast<std::size_t>(pick)];
+    body_q_ = found[static_cast<std::size_t>(pick)];
+    sensor_msgs::msg::JointState state;
+    state.header.stamp = now();
+    state.name = joint_names_;
+    state.position.assign(body_q_.begin(), body_q_.end());
+    joints_->publish(state);
   }
 
   visualization_msgs::msg::Marker marker(const std::string& ns, int id, const rclcpp::Time& stamp) const {
@@ -289,6 +335,8 @@ class every_configuration_node : public rclcpp::Node {
 
   void draw_arm(visualization_msgs::msg::MarkerArray& array, const config& q, const rgb& colour, int base,
                 const rclcpp::Time& stamp) const {
+    // With a body, the others are ghosts: thinner, and faint.
+    const double thick = body_ ? 0.018 : 0.035, alpha = body_ ? 0.45 : 0.9;
     const auto frames = varietas::link_frames(robot_, std::vector<double>(q.begin(), q.end()));
     std::vector<vec3> points;
     for (const auto& f : frames) {
@@ -302,11 +350,11 @@ class every_configuration_node : public rclcpp::Node {
     for (std::size_t seg = 0; seg + 1 < points.size() && used < kStride - 3; ++seg, ++used) {
       auto limb = marker("limb", base + used, stamp);
       limb.type = visualization_msgs::msg::Marker::CYLINDER;
-      limb.scale.x = limb.scale.y = 0.035;
+      limb.scale.x = limb.scale.y = thick;
       limb.color.r = colour.r;
       limb.color.g = colour.g;
       limb.color.b = colour.b;
-      limb.color.a = 0.9;
+      limb.color.a = alpha;
       span(limb, points[seg], points[seg + 1]);
       array.markers.push_back(limb);
     }
@@ -319,20 +367,20 @@ class every_configuration_node : public rclcpp::Node {
     const vec3 x(wrist.rotation()(0, 0), wrist.rotation()(1, 0), wrist.rotation()(2, 0));
     auto lever = marker("lever", base, stamp);
     lever.type = visualization_msgs::msg::Marker::CYLINDER;
-    lever.scale.x = lever.scale.y = 0.022;
+    lever.scale.x = lever.scale.y = 0.6 * thick;
     lever.color.r = colour.r;
     lever.color.g = colour.g;
     lever.color.b = colour.b;
-    lever.color.a = 0.9;
+    lever.color.a = alpha;
     span(lever, wrist.translation(), wrist.translation() + 0.07 * x);
     array.markers.push_back(lever);
     auto knuckles = marker("knuckle", base, stamp);
     knuckles.type = visualization_msgs::msg::Marker::SPHERE_LIST;
-    knuckles.scale.x = knuckles.scale.y = knuckles.scale.z = 0.055;
+    knuckles.scale.x = knuckles.scale.y = knuckles.scale.z = 1.6 * thick;
     knuckles.color.r = colour.r;
     knuckles.color.g = colour.g;
     knuckles.color.b = colour.b;
-    knuckles.color.a = 1.0;
+    knuckles.color.a = body_ ? alpha : 1.0;
     for (std::size_t k = 0; k + 1 < points.size(); ++k) {
       knuckles.points.push_back(point_of(points[k]));
     }
@@ -345,7 +393,8 @@ class every_configuration_node : public rclcpp::Node {
     const auto stamp = now();
     for (int s = 0; s < 8; ++s) {
       const auto it = std::find(colours.begin(), colours.end(), s);
-      if (it != colours.end()) {
+      // The followed one is the body, not a ghost.
+      if (it != colours.end() && !(body_ && s == followed_)) {
         draw_arm(array, configurations[static_cast<std::size_t>(it - colours.begin())], kColours[s], s * kStride,
                  stamp);
       } else {
@@ -356,7 +405,10 @@ class every_configuration_node : public rclcpp::Node {
         array.markers.push_back(erased("knuckle", s * kStride, stamp));
       }
     }
-    // The base and the target frame, in ink.
+    // The base and the target frame, in ink; with a body, its own pedestal.
+    if (body_) {
+      array.markers.push_back(erased("plinth", 0, stamp));
+    }
     auto plinth = marker("plinth", 0, stamp);
     plinth.type = visualization_msgs::msg::Marker::CYLINDER;
     plinth.scale.x = plinth.scale.y = 0.16;
@@ -364,7 +416,9 @@ class every_configuration_node : public rclcpp::Node {
     plinth.color.a = 1.0;
     const auto base = varietas::link_frames(robot_, std::vector<double>(6, 0.0))[1].translation();
     span(plinth, vec3(base[0], base[1], 0.0), base);
-    array.markers.push_back(plinth);
+    if (!body_) {
+      array.markers.push_back(plinth);
+    }
     const char* names[3] = {"target_x", "target_y", "target_z"};
     for (int a = 0; a < 3; ++a) {
       auto arrow = marker(names[a], 0, stamp);
@@ -390,6 +444,11 @@ class every_configuration_node : public rclcpp::Node {
     RCLCPP_INFO(get_logger(), "%s: median %.1f us a pose", name_.c_str(), median(solve_times_));
   }
 
+  bool body_ = false;
+  int followed_ = -1;
+  config body_q_{};
+  std::vector<std::string> joint_names_;
+  rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr joints_;
   std::optional<varietas::ik::six_joint_solver> solver_;
   varietas::chain<double> robot_;
   std::string name_;

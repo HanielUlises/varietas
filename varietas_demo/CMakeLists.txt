@@ -77,7 +77,7 @@ add_dependencies(solve_all_node general_header_target)
 # solved in process by six_joint_solver, as the MoveIt plugin solves it.
 add_executable(every_configuration_node src/every_configuration_node.cpp)
 target_compile_features(every_configuration_node PRIVATE cxx_std_17)
-ament_target_dependencies(every_configuration_node rclcpp visualization_msgs urdf)
+ament_target_dependencies(every_configuration_node rclcpp visualization_msgs sensor_msgs urdf)
 target_link_libraries(every_configuration_node varietas_urdf::varietas_urdf Eigen3::Eigen)
 
 install(TARGETS sweep_node branch_node solve_all_node every_configuration_node DESTINATION lib/${PROJECT_NAME})

@@ -22,7 +22,9 @@ height = int(height)
 with open(trace_path) as handle:
     first = handle.readline().lstrip("# ").strip()
     rows = [row for row in csv.DictReader(handle)]
-arm, route, _ = [part.strip() for part in first.split(";")]
+parts = [part.strip() for part in first.split(";")]
+arm, route = parts[0], parts[1]
+body = "body" in parts[3:]
 names = {"puma_560": "PUMA 560"}
 arm = names.get(arm, arm)
 
@@ -58,6 +60,8 @@ title = "\\N".join(
         "{\\fs%d\\c%s}the arm as OpenRAVE models it, solved as the MoveIt plugin solves it" % (small, GREY),
         "{\\fs%d\\c%s}%s" % (small, GREY, route),
     ]
+    + (["{\\fs%d\\c%s}the arm follows one; the ghosts are the others, at the same pose" % (small, GREY)]
+       if body else [])
 )
 add(0, "Title", 0.0, duration, title)
 
