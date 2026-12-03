@@ -166,81 +166,82 @@ base_link tool``, the same way:
      - worst position
    * - PUMA 560, varietas
      - 100.0%
-     - 5.7 µs
-     - 8.1 µs
+     - 5.9 µs
+     - 8.8 µs
      - :math:`9.2\times10^{-16}` m
    * - PUMA 560, KDL
      - 98.2%
-     - 2138 µs
-     - 51 772 µs
+     - 2323 µs
+     - 52 116 µs
      - :math:`9.7\times10^{-6}` m
    * - Mitsubishi PA10, varietas
      - 100.0%
-     - 6.5 µs
-     - 1981 µs
-     - :math:`4.5\times10^{-15}` m
+     - 7.1 µs
+     - 1558 µs
+     - :math:`3.2\times10^{-13}` m
    * - Mitsubishi PA10, KDL
      - 99.7%
-     - 744 µs
-     - 19 425 µs
-     - :math:`9.9\times10^{-6}` m
+     - 798 µs
+     - 18 798 µs
+     - :math:`1.0\times10^{-5}` m
    * - Barrett WAM, varietas
      - 100.0%
-     - 7.1 µs
-     - 1449 µs
-     - :math:`3.1\times10^{-15}` m
+     - 6.8 µs
+     - 1127 µs
+     - :math:`6.9\times10^{-14}` m
    * - Barrett WAM, KDL
-     - 99.8%
-     - 795 µs
-     - 17 123 µs
-     - :math:`9.9\times10^{-6}` m
+     - 100.0%
+     - 772 µs
+     - 16 550 µs
+     - :math:`1.0\times10^{-5}` m
    * - Schunk LWA3, varietas
      - 100.0%
-     - 6.7 µs
-     - 3738 µs
-     - :math:`6.7\times10^{-15}` m
+     - 6.8 µs
+     - 1581 µs
+     - :math:`6.6\times10^{-13}` m
    * - Schunk LWA3, KDL
-     - 99.5%
-     - 854 µs
-     - 27 481 µs
+     - 99.6%
+     - 808 µs
+     - 24 393 µs
      - :math:`1.0\times10^{-5}` m
    * - PR2 arm, varietas
      - 100.0%
-     - 11.2 µs
-     - 1365 µs
+     - 11.1 µs
+     - 1326 µs
      - :math:`3.6\times10^{-14}` m
    * - PR2 arm, KDL
-     - 100.0%
-     - 968 µs
-     - 19 057 µs
+     - 99.8%
+     - 916 µs
+     - 17 030 µs
      - :math:`9.9\times10^{-6}` m
    * - PR2 arm on its torso, varietas
-     - 99.8%
-     - 677 µs
-     - 11 714 µs
-     - :math:`1.8\times10^{-10}` m
+     - 100.0%
+     - 666 µs
+     - 11 694 µs
+     - :math:`9.6\times10^{-10}` m
    * - PR2 arm on its torso, KDL
      - 100.0%
-     - 525 µs
-     - 15 170 µs
-     - :math:`9.9\times10^{-6}` m
+     - 537 µs
+     - 14 115 µs
+     - :math:`1.0\times10^{-5}` m
    * - Kawada HIRO-NX arm, varietas
      - 100.0%
-     - 132 µs
-     - 812 µs
+     - 138 µs
+     - 823 µs
      - :math:`9.5\times10^{-12}` m
    * - Kawada HIRO-NX arm, KDL
-     - 99.8%
-     - 2374 µs
-     - 32 164 µs
+     - 99.7%
+     - 2400 µs
+     - 35 113 µs
      - :math:`1.0\times10^{-5}` m
 
-The PR2 on its torso holds two joints, the slide and the shoulder's lift, and
-where the seed's held values do not reach the pose the plugin first finds
+The PR2 on its torso holds two joints, the slide and the shoulder's lift.
+Where the seed's held values do not reach the pose, the plugin first finds
 values that do by a damped least-squares iteration on the whole arm, from the
 seed and then from random configurations as KDL restarts, and solves exactly
-there; it is the one arm where KDL's median is lower, and four poses of the
-2000 were not solved within the timeout. Of the joints an arm of seven or more
+there; the sweep that follows tries the ends of a held joint's range as well
+as its steps, since a pose at the edge of what the arm reaches is reached only
+near them. It is the one arm where KDL's median is lower. Of the joints an arm of seven or more
 could hold, the plugin takes sliding joints first and the first choice whose
 six admit a closed form, decided from the geometry without building a solver.
 

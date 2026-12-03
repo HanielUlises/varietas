@@ -16,6 +16,7 @@
 // OpenRAVE ships are written as URDFs by tools/vs_ikfast/arm_to_urdf.py.
 
 #include <chrono>
+#include <cstdlib>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -87,6 +88,13 @@ int compare(const std::string& name, const std::string& tip,
       const bool ok = solver->searchPositionIK(poses.front(), seed, timeout, solution, code);
       out.microseconds.push_back(
           std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count());
+      if (!ok && which == 0 && std::getenv("VARIETAS_SHOW_MISSES")) {
+        std::fprintf(stderr, "miss %d target", t);
+        for (const double v : target_q) std::fprintf(stderr, " %.4f", v);
+        std::fprintf(stderr, " seed");
+        for (const double v : seed) std::fprintf(stderr, " %.4f", v);
+        std::fprintf(stderr, "\n");
+      }
       if (ok) {
         ++out.solved;
         std::vector<geometry_msgs::msg::Pose> reached;

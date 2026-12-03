@@ -534,7 +534,7 @@ bool VarietasKinematicsPlugin::search(const geometry_msgs::msg::Pose& ik_pose,
     // spent; the rest is left for the sweep.
     const auto iteration_deadline =
         std::chrono::steady_clock::now() +
-        std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(0.25 * timeout));
+        std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(0.75 * timeout));
     std::mt19937 restarts(12345u);
     bool converged = false;
     for (int attempt = 0; !converged && std::chrono::steady_clock::now() < iteration_deadline; ++attempt) {
@@ -572,6 +572,48 @@ bool VarietasKinematicsPlugin::search(const geometry_msgs::msg::Pose& ik_pose,
       for (std::size_t k = 0; k < free_.size(); ++k) {
         centre[k] = q[free_[k]];
       }
+      for (const auto& candidate : solve_all_held(ik_pose, ik_seed_state, centre)) {
+        if (accept(candidate)) {
+          solution = candidate;
+          error_code.val = moveit_msgs::msg::MoveItErrorCodes::SUCCESS;
+          return true;
+        }
+      }
+      // The exact solve at these held values found nothing the caller takes,
+      // as where the six left are nearly singular there; the iteration's own
+      // configuration reaches the pose, so it is refined by Newton steps to
+      // within 1e-12 and returned if the caller takes it.
+      for (int step = 0; step < 10; ++step) {
+        const Eigen::Matrix<double, 6, 1> e = error(q);
+        if (e.norm() < 1e-12) {
+          break;
+        }
+        Eigen::MatrixXd jac(6, static_cast<Eigen::Index>(n));
+        for (std::size_t c = 0; c < n; ++c) {
+          std::vector<double> moved = q;
+          moved[c] += 1e-7;
+          jac.col(static_cast<Eigen::Index>(c)) = (e - error(moved)) / 1e-7;
+        }
+        const Eigen::VectorXd dq = jac.completeOrthogonalDecomposition().solve(e);
+        for (std::size_t c = 0; c < n; ++c) {
+          q[c] += dq[static_cast<Eigen::Index>(c)];
+        }
+      }
+      bool inside = error(q).norm() < 1e-9;
+      for (std::size_t c = 0; c < n && inside; ++c) {
+        inside = !limits_.limited[c] || (q[c] >= limits_.lower[c] - 1e-9 && q[c] <= limits_.upper[c] + 1e-9);
+      }
+      if (inside) {
+        std::vector<double> candidate = ik_seed_state;
+        for (std::size_t c = 0; c < n; ++c) {
+          candidate[group_index_[c]] = q[c];
+        }
+        if (accept(candidate)) {
+          solution = candidate;
+          error_code.val = moveit_msgs::msg::MoveItErrorCodes::SUCCESS;
+          return true;
+        }
+      }
     }
   }
   const auto deadline = std::chrono::steady_clock::now() +
@@ -599,6 +641,18 @@ bool VarietasKinematicsPlugin::search(const geometry_msgs::msg::Pose& ik_pose,
       for (std::size_t k = 0; k < free_.size() && inside; ++k) {
         held[k] = centre[k] + offset[k] * discretization_;
         inside = in_range(k, held[k]);
+        // The step that first passes a limit stops at the limit, so the ends
+        // of a held joint's range are tried too: a pose at the edge of what
+        // the arm reaches is reached only near them.
+        const std::size_t c = free_[k];
+        if (!inside && limits_.limited[c]) {
+          const double edge = offset[k] < 0 ? limits_.lower[c] : limits_.upper[c];
+          const double before = centre[k] + (offset[k] - (offset[k] < 0 ? -1 : 1)) * discretization_;
+          if (in_range(k, before) && std::abs(before - edge) > 1e-9) {
+            held[k] = edge;
+            inside = true;
+          }
+        }
       }
       if (inside) {
         any = true;

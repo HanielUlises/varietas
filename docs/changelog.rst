@@ -27,9 +27,10 @@ Unreleased
   from the geometry (``redundant_detail::closed_when_held``); and where the
   seed's held values do not reach the pose, held values are found by a damped
   least-squares iteration on the whole arm, from the seed and from random
-  restarts, and solved exactly there. The PR2's arm on its torso is solved at
-  99.8% of poses, from 81%, against KDL's 100%; on the other real arms
-  varietas solves every pose, KDL 98.2% to 100% (:doc:`guide/moveit`).
+  restarts, and solved exactly there; the sweep tries the ends of a held
+  joint's range as well as its steps. Against KDL on the real arms OpenRAVE
+  ships, varietas solves every pose, the PR2's arm on its torso among them
+  (from 81%), where KDL solves 98.2% to 100% (:doc:`guide/moveit`).
 * ``compare_with_kdl`` takes a URDF, its base and its tip.
 * The papers moved to ``paper/``: ``paper/general_6r`` and
   ``paper/parametric_cost``, each ready for arXiv with ``make arxiv``.
